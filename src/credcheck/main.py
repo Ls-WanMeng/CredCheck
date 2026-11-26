@@ -3,19 +3,18 @@
 
 平台模块（qwen.py / deepseek.py）只负责自己的接口，向这里暴露约定好的几个名字：
 
-    TITLE        终端里显示的平台名
-    CRED_FILE    凭据文件名（放在 CredCheck-config/ 下）
+    SLUG         平台短名，同时是 accounts.yaml / messages.yaml 里的配置节点名
     FIELDS       凭据字段清单，元素形如
-                 {"key": "ak", "label": "AccessKey ID",
-                  "env": "XXX_ACCESS_KEY_ID", "secret": True, "optional": False}
+                 {"key": "ak", "label_key": "qwen.field.ak", "secret": True, "optional": False}
                  secret 表示输入时不回显，optional 表示缺了也能用
-    HELP         缺凭据时给人看的说明（申请地址等）
-    HINTS        可选：{错误码前缀: 人话提示}，签名/权限类错误对号入座
     fetch(vals)  取数，返回报告 dict；关键项失败要抛 ApiError
     summary(rep) 一句话结论，向导验证通过时打印
     render(rep)  把报告转成终端文本行（标题行和分隔线由本模块加）
 
-参数解析、向导、脱敏、格式化都在本模块，平台模块不再各写一套。
+配置只有 yaml 两处，都在 CredCheck-config/ 下：
+    accounts.yaml  各平台凭据（600，git 里忽略）
+    messages.yaml  全部界面文案
+不读环境变量，也不写 json。参数解析、向导、脱敏、格式化都在本模块。
 """
 import argparse
 import getpass
@@ -24,9 +23,16 @@ import os
 import sys
 from datetime import datetime
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_DIR = os.path.join(SCRIPT_DIR, "CredCheck-config")
+from . import yamlconf
+from .messages import CONFIG_DIR, block, get as t
+
+ACCOUNTS_FILE = os.path.join(CONFIG_DIR, "accounts.yaml")
+ACCOUNTS_HEADER = """# credcheck 凭据｜权限 600，别提交，别发给别人
+# 每个平台一个节点，字段名和代码里 FIELDS 的 key 对应
+
+"""
 RULE = "  " + "─" * 36
+ATTEMPTS = 3
 
 
 class ApiError(Exception):
@@ -65,60 +71,63 @@ def providers():
     return {"qwen": qwen, "deepseek": deepseek}
 
 
+def title_of(provider):
+    return t(provider.SLUG + ".title")
+
+
+def hints_of(provider):
+    return block(provider.SLUG + ".hints")
+
+
 # ---------- 凭据 ----------
-
-def cred_path(provider):
-    return os.path.join(CONFIG_DIR, provider.CRED_FILE)
-
-
-def _read_json(path):
-    """用 utf-8-sig 打开：手工编辑过的配置文件常带 BOM，别让它把凭据读没了。"""
-    try:
-        with open(path, encoding="utf-8-sig") as f:
-            conf = json.load(f)
-        return conf if isinstance(conf, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
 
 def required_keys(provider):
     return [f["key"] for f in provider.FIELDS if not f.get("optional")]
 
 
 def load_credentials(provider):
-    """环境变量 > 配置文件。凑不齐必填项就返回 None。"""
+    """从 accounts.yaml 取该平台的凭据；凑不齐必填项就返回 None。"""
+    section = yamlconf.read(ACCOUNTS_FILE).get(provider.SLUG)
+    if not isinstance(section, dict):
+        return None
     vals = {}
     for f in provider.FIELDS:
-        env = f.get("env")
-        if env and os.environ.get(env):
-            vals[f["key"]] = os.environ[env]
-
-    path = cred_path(provider)
-    conf = _read_json(path) if os.path.exists(path) else {}
-    for f in provider.FIELDS:
-        if not vals.get(f["key"]) and conf.get(f["key"]):
-            vals[f["key"]] = conf[f["key"]]
+        value = section.get(f["key"])
+        if value is not None and str(value).strip():
+            vals[f["key"]] = str(value).strip()
     if not all(vals.get(k) for k in required_keys(provider)):
         return None
 
-    vals["note"] = conf.get("note") or ""
-    # 老版本存的凭据没备注字段，回头问一次
-    vals["missing_note"] = bool(conf) and "note" not in conf
+    vals["note"] = str(section.get("note") or "")
+    # 老凭据没备注字段：这次问一句补上
+    vals["missing_note"] = "note" not in section
     return vals
 
 
 def save_credentials(provider, vals, note=None):
-    path = cred_path(provider)
-    os.makedirs(CONFIG_DIR, exist_ok=True)
-    conf = {f["key"]: vals[f["key"]] for f in provider.FIELDS if vals.get(f["key"])}
+    """写回 accounts.yaml：只动自己这个节点，别的平台和备注保持原样。"""
+    data = yamlconf.read(ACCOUNTS_FILE)
+    section = data.get(provider.SLUG)
+    if not isinstance(section, dict):
+        section = {}
+    for f in provider.FIELDS:
+        if vals.get(f["key"]):
+            section[f["key"]] = vals[f["key"]]
     if note is not None:
-        conf["note"] = note
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(conf, f, indent=2)
-        f.write("\n")
-    os.chmod(path, 0o600)
-    print("已保存到 %s（权限 600）" % path)
+        section["note"] = note
+    data[provider.SLUG] = section
+    yamlconf.write(ACCOUNTS_FILE, data, mode=0o600, header=ACCOUNTS_HEADER)
+    print(t("common.saved", path=ACCOUNTS_FILE))
+
+
+def drop_credentials(provider):
+    """--reset：把这个平台的节点删掉，其它平台和文案都不碰。"""
+    data = yamlconf.read(ACCOUNTS_FILE)
+    if provider.SLUG not in data:
+        return False
+    data.pop(provider.SLUG)
+    yamlconf.write(ACCOUNTS_FILE, data, mode=0o600, header=ACCOUNTS_HEADER)
+    return True
 
 
 def mask(token):
@@ -137,67 +146,69 @@ def _ask_fields(provider, existing=None):
     for f in provider.FIELDS:
         if f.get("optional"):
             continue
-        key, label = f["key"], f["label"]
+        key, label = f["key"], t(f["label_key"])
         saved = (existing or {}).get(key) or ""
-        tip = "（回车沿用 %s）" % mask(saved) if saved else ""
+        tip = t("wizard.keep", masked=mask(saved)) if saved else ""
         try:
             if f.get("secret"):
                 raw = getpass.getpass("  %s%s：" % (label, tip)).strip()
             else:
                 raw = input("  %s%s：" % (label, tip)).strip()
         except EOFError:
-            raise SystemExit("\n已取消。\n" + str(provider.HELP)) from None
+            raise SystemExit("\n" + t("common.canceled") + "\n"
+                             + t(provider.SLUG + ".help")) from None
         raw = raw or saved
         if not raw:
-            print("  %s 不能为空\n" % label)
+            print("  " + t("wizard.empty", label=label) + "\n")
             return None
         vals[key] = raw
 
-    # 可选字段不问，能捡到旧值或环境变量就带上
+    # 可选字段不问，旧配置文件里有就带上
     for f in provider.FIELDS:
         if f.get("optional"):
-            v = (existing or {}).get(f["key"]) or os.environ.get(f.get("env") or "") or ""
-            if v:
-                vals[f["key"]] = v
+            value = (existing or {}).get(f["key"])
+            if value:
+                vals[f["key"]] = value
     return vals
 
 
 def setup_wizard(provider, existing=None):
     """首次运行引导：输入凭据 → 验证通过 → 问备注 → 问是否保存。返回 (vals, report)。"""
-    print("\n%s 需要一对凭据" % provider.TITLE)
-    _indent(provider.HELP)
+    print("\n" + t("wizard.intro", title=title_of(provider)))
+    _indent(t(provider.SLUG + ".help"))
     if existing:
-        print("\n  已保存 %s，回车即可沿用" % mask(existing.get(required_keys(provider)[0])))
+        first = required_keys(provider)[0]
+        print("\n  " + t("wizard.reuse", masked=mask(existing.get(first))))
     print()
 
-    for attempt in range(1, 4):
+    for attempt in range(1, ATTEMPTS + 1):
         vals = _ask_fields(provider, existing)
         if vals is None:
-            if attempt < 3:
-                print("  再填一次（%d/3）。\n" % attempt)
+            if attempt < ATTEMPTS:
+                print("  " + t("wizard.refill", attempt=attempt, limit=ATTEMPTS) + "\n")
                 continue
-            raise SystemExit("\n字段没填全，先看上面说明再来。")
+            raise SystemExit("\n" + t("wizard.incomplete"))
 
-        print("  正在验证…")
+        print("  " + t("wizard.checking"))
         try:
             report = provider.fetch(vals)
         except ApiError as e:
-            print("  验证失败：%s" % e, file=sys.stderr)
-            hint = e.hint(getattr(provider, "HINTS", None))
+            print("  " + t("wizard.failed", error=e), file=sys.stderr)
+            hint = e.hint(hints_of(provider))
             if hint:
-                print("  提示：%s" % hint, file=sys.stderr)
-            if attempt < 3:
-                print("  再试一次（%d/3）。\n" % attempt)
+                print("  " + t("wizard.hint", hint=hint), file=sys.stderr)
+            if attempt < ATTEMPTS:
+                print("  " + t("wizard.retry", attempt=attempt, limit=ATTEMPTS) + "\n")
                 continue
-            raise SystemExit("\n三次都没通过，先确认凭据和权限再运行。") from None
-        print("  验证通过：%s\n" % provider.summary(report))
+            raise SystemExit("\n" + t("wizard.give_up")) from None
+        print("  " + t("wizard.passed", summary=provider.summary(report)) + "\n")
 
         try:
-            note = input("给这个账户加个备注（可留空，如「学生号」）：").strip()
+            note = input(t("wizard.note")).strip()
         except EOFError:
             note = ""
         try:
-            ans = input("保存到 %s 以便下次免输？[Y/n] " % cred_path(provider)).strip().lower()
+            ans = input(t("wizard.save", path=ACCOUNTS_FILE)).strip().lower()
         except EOFError:
             ans = "n"
         if ans in ("", "y", "yes", "是", "1"):
@@ -205,7 +216,7 @@ def setup_wizard(provider, existing=None):
         vals["note"], vals["missing_note"] = note, False
         return vals, report
 
-    raise SystemExit(str(provider.HELP))
+    raise SystemExit(t(provider.SLUG + ".help"))
 
 
 def ask_note_if_missing(provider, creds):
@@ -213,7 +224,7 @@ def ask_note_if_missing(provider, creds):
     if not creds.get("missing_note") or not sys.stdin.isatty():
         return creds
     try:
-        note = input("\n给这个账户加个备注（可留空，回车跳过）：").strip()
+        note = input("\n" + t("common.note_now")).strip()
     except EOFError:
         return creds
     save_credentials(provider, creds, note)
@@ -245,12 +256,12 @@ def bar(fraction, width=10):
 
 
 def render_report(provider, report, note=""):
-    lines = ["", "  %s%s" % (provider.TITLE, " · %s" % note if note else "")]
+    lines = ["", "  %s%s" % (title_of(provider), " · %s" % note if note else "")]
     lines.append("  " + datetime.now().strftime("%Y-%m-%d %H:%M"))
     lines.append(RULE)
 
     if report.get("错误"):
-        lines.append("  查询失败：%s" % report["错误"])
+        lines.append("  " + t("common.failed", error=report["错误"]))
         if report.get("提示"):
             lines.append("  %s" % report["提示"])
         if report.get("帮助"):
@@ -267,13 +278,12 @@ def render_report(provider, report, note=""):
 def main(argv=None):
     plats = providers()
     names = list(plats)
-    ap = argparse.ArgumentParser(
-        prog="credcheck",
-        description="终端查看各平台账号余额：%s" % "、".join(names))
+    ap = argparse.ArgumentParser(prog="credcheck",
+                                 description=t("cli.description", names="、".join(names)))
     ap.add_argument("provider", nargs="?", default=None, choices=names + ["all"],
-                    help="平台名；省略就拉取所有已经配好凭据的平台")
-    ap.add_argument("--json", action="store_true", help="输出 JSON")
-    ap.add_argument("--reset", action="store_true", help="忘掉已保存的凭据，重新输入")
+                    help=t("cli.provider"))
+    ap.add_argument("--json", action="store_true", help=t("cli.json"))
+    ap.add_argument("--reset", action="store_true", help=t("cli.reset"))
     args = ap.parse_args(argv)
 
     # 不指定平台：只拉已经有凭据的，一个都没有就打印帮助
@@ -281,7 +291,7 @@ def main(argv=None):
         targets = [n for n in names if load_credentials(plats[n])]
         if not targets:
             ap.print_help()
-            print("\n还没有任何平台的凭据，单独跑一个平台按提示录入，例如：%s deepseek" % ap.prog)
+            print("\n" + t("cli.none_configured", prog=ap.prog))
             return 0
     else:
         targets = [args.provider]
@@ -290,17 +300,15 @@ def main(argv=None):
     for name in targets:
         p = plats[name]
 
-        if args.reset:
-            path = cred_path(p)
-            if os.path.exists(path):
-                os.remove(path)
-                print("已清除 %s" % path)
+        if args.reset and drop_credentials(p):
+            print(t("common.cleared", path=ACCOUNTS_FILE))
 
         creds = load_credentials(p)
         report = None
         if creds is None:
             if not sys.stdin.isatty():
-                results.append((p, {"错误": "缺少凭据", "帮助": p.HELP}, ""))
+                results.append((p, {"错误": t("common.no_creds"),
+                                    "帮助": t(p.SLUG + ".help")}, ""))
                 continue
             creds, report = setup_wizard(p)
 
@@ -310,7 +318,7 @@ def main(argv=None):
                 report = p.fetch(creds)
             except ApiError as e:
                 report = {"错误": str(e)}
-                hint = e.hint(getattr(p, "HINTS", None))
+                hint = e.hint(hints_of(p))
                 if hint:
                     report["提示"] = hint
         results.append((p, report, creds.get("note") or ""))
@@ -320,7 +328,7 @@ def main(argv=None):
             p, report, note = results[0]
             payload = {"备注": note, **report} if note else dict(report)
         else:
-            payload = {p.TITLE: ({"备注": note, **report} if note else dict(report))
+            payload = {title_of(p): ({"备注": note, **report} if note else dict(report))
                        for p, report, note in results}
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
@@ -334,5 +342,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except KeyboardInterrupt:
-        print("\n已取消。")
+        print("\n" + t("common.canceled"))
         sys.exit(130)

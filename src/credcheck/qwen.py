@@ -15,29 +15,14 @@ import urllib.request
 from datetime import datetime, timezone
 
 from .main import RULE, ApiError, as_float, bar, money
+from .messages import get as t
 
-TITLE = "千问 / 阿里云账号"
-CRED_FILE = "qwen_access_key.json"
+SLUG = "qwen"
 FIELDS = [
-    {"key": "ak", "label": "AccessKey ID", "env": "ALIBABA_CLOUD_ACCESS_KEY_ID"},
-    {"key": "sk", "label": "AccessKey Secret（输入时不显示）",
-     "env": "ALIBABA_CLOUD_ACCESS_KEY_SECRET", "secret": True},
-    {"key": "sts", "label": "STS Token",
-     "env": "ALIBABA_CLOUD_SECURITY_TOKEN", "secret": True, "optional": True},
+    {"key": "ak", "label_key": "qwen.field.ak"},
+    {"key": "sk", "label_key": "qwen.field.sk", "secret": True},
+    {"key": "sts", "label_key": "qwen.field.sts", "secret": True, "optional": True},
 ]
-HELP = """这里要的是阿里云 AccessKey（不是百炼的 sk- API Key）
-申请地址：https://ram.console.aliyun.com/manage/ak
-查询走 BSS OpenAPI，需要 bss:* 只读权限（资源 *），推荐用 RAM 用户的 AccessKey"""
-
-HINTS = {
-    "InvalidAccessKeyId.NotFound": "AccessKey ID 不存在：确认是不是这个账号的 AK。",
-    "InvalidAccessKeyId": "AccessKey ID 无效。",
-    "SignatureDoesNotMatch": "签名不匹配：Secret 抄错，或 AK/SK 不属于同一对。",
-    "Forbidden.RAM": "RAM 用户缺权限：需要对应的 bss:* 只读权限（资源 *）。",
-    "NoPermission": "RAM 用户缺权限：需要对应的 bss:* 只读权限（资源 *）。",
-    "SecurityTokenExpired": "STS 临时凭据已过期，重新获取。",
-    "InvalidSecurityToken.Expired": "STS 临时凭据已过期，重新获取。",
-}
 
 HOST = "business.aliyuncs.com"
 URL = "https://" + HOST + "/"
@@ -239,10 +224,14 @@ def fetch(values):
 
 def summary(rep):
     bal = rep.get("余额") or {}
-    return "可用金额 %s" % money(bal.get("可用金额"), bal.get("币种") or "")
+    return t("qwen.summary", amount=money(bal.get("可用金额"), bal.get("币种") or ""))
 
 
 # ---------- 渲染 ----------
+
+def _l(key, **kwargs):
+    return t("qwen.label." + key, **kwargs)
+
 
 def coupon_total(rows):
     total, cur = 0.0, ""
@@ -260,60 +249,67 @@ def render(rep):
     cur = bal.get("币种") or ""
     cash = as_float(bal.get("现金余额")) or 0.0
     credit = as_float(bal.get("信控额度")) or 0.0
-    lines.append("  余额")
-    lines.append("   可用   %s" % money(bal.get("可用金额"), cur))
+    lines.append("  " + _l("balance"))
+    lines.append("   %s   %s" % (_l("available"), money(bal.get("可用金额"), cur)))
     if credit > 0:
-        lines.append("   现金   %s   信控 %s" % (money(cash, cur), money(credit, cur)))
+        lines.append("   %s   %s   %s %s" % (
+            _l("cash"), money(cash, cur), _l("credit"), money(credit, cur)))
     else:
-        lines.append("   现金   %s" % money(cash, cur))
+        lines.append("   %s   %s" % (_l("cash"), money(cash, cur)))
 
     lines.append(RULE)
     bill = rep.get("账单") or {}
     if "错误" in bill:
-        lines.append("  账单    查询失败：%s" % bill["错误"])
+        lines.append("  %s    %s" % (_l("bill"), t("common.failed", error=bill["错误"])))
     else:
         bcur = bill.get("币种") or ""
-        lines.append("  %s 消费 %s · 券抵 %s · 实付 %s" % (
-            bill["月份"], money(bill["消费"], bcur),
-            money(bill["券抵扣"], bcur), money(bill["实付"], bcur)))
+        lines.append("  " + _l("bill_line", month=bill["月份"],
+                               spent=money(bill["消费"], bcur),
+                               deduct=money(bill["券抵扣"], bcur),
+                               paid=money(bill["实付"], bcur)))
         prods = [p for p in bill["产品"] if p["金额"] > 0]
         if not prods:
-            lines.append("   %s没有产生费用" % (
-                "本月" if bill["月份"] == datetime.now().strftime("%Y-%m") else "该月"))
+            period = (_l("this_month") if bill["月份"] == datetime.now().strftime("%Y-%m")
+                      else _l("that_month"))
+            lines.append("   " + _l("nothing_charged", period=period))
         elif len(prods) == 1:
             lines.append("   %s %s" % (prods[0]["名称"], money(prods[0]["金额"], bcur)))
         else:
             top = max(p["金额"] for p in prods)
             for p in prods[:6]:
-                lines.append("   %-14s %s %s" % (
-                    p["名称"][:14], bar(p["金额"] / top), money(p["金额"], bcur)))
+                lines.append("   " + _l("product_line", name=p["名称"][:14],
+                                        bar=bar(p["金额"] / top),
+                                        amount=money(p["金额"], bcur)))
 
     lines.append(RULE)
     coupons = rep.get("卡券")
     if isinstance(coupons, dict):
-        lines.append("  卡券    查询失败：%s" % coupons["错误"])
+        lines.append("  %s    %s" % (_l("coupon"), t("common.failed", error=coupons["错误"])))
     else:
         avail, ccur = coupon_total(coupons)
         if not coupons:
-            lines.append("  卡券 0 张 · 没有卡券")
+            lines.append("  " + _l("coupon_none"))
         else:
-            lines.append("  卡券 %d 张 · 可用合计 %s" % (len(coupons), money(avail, ccur)))
+            lines.append("  " + _l("coupon_summary", count=len(coupons),
+                                   amount=money(avail, ccur)))
         for c in coupons:
-            lines.append("   · %s [%s]" % (c["名称"], c["状态"]))
-            lines.append("     %s %s / %s · %s" % (
-                c["类型"], money(c["剩余"], c["币种"]),
-                money(c["面额"], c["币种"]), c["到期"] or "-"))
+            lines.append("   " + _l("coupon_item", name=c["名称"], status=c["状态"]))
+            lines.append("     " + _l("coupon_line", type=c["类型"],
+                                      remain=money(c["剩余"], c["币种"]),
+                                      amount=money(c["面额"], c["币种"]),
+                                      expiry=c["到期"] or "-"))
 
     lines.append(RULE)
     pkgs = rep.get("资源包")
     if isinstance(pkgs, dict):
-        lines.append("  资源包  查询失败：%s" % pkgs["错误"])
+        lines.append("  %s    %s" % (_l("package"), t("common.failed", error=pkgs["错误"])))
     elif not pkgs:
-        lines.append("  资源包  无")
+        lines.append("  " + _l("package_none"))
     else:
-        lines.append("  资源包 %d 个" % len(pkgs))
+        lines.append("  " + _l("package_summary", count=len(pkgs)))
         for p in pkgs[:8]:
-            lines.append("   · %s 剩 %s/%s %s · %s" % (
-                p["名称"], p["剩余"], p["总量"], p["单位"], p["到期"] or "-"))
+            lines.append("   " + _l("package_line", name=p["名称"],
+                                    remaining=p["剩余"], total=p["总量"],
+                                    unit=p["单位"], expiry=p["到期"] or "-"))
 
     return lines
