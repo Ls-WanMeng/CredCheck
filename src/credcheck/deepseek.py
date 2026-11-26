@@ -4,6 +4,7 @@ from .main import RULE, ApiError, get_json, money
 from .messages import get as t
 
 SLUG = "deepseek"
+SITE = "https://platform.deepseek.com"
 FIELDS = [
     {"key": "api_key", "label_key": "deepseek.field.api_key", "secret": True},
 ]

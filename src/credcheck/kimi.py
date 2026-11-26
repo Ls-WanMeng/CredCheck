@@ -6,6 +6,7 @@ from .main import RULE, ApiError, as_float, get_json, money, pad
 from .messages import get as t
 
 SLUG = "kimi"
+SITE = "https://platform.moonshot.cn"
 FIELDS = [
     {"key": "api_key", "label_key": "kimi.field.api_key", "secret": True},
 ]

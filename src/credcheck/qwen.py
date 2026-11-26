@@ -18,6 +18,7 @@ from .main import RULE, ApiError, as_float, bar, money
 from .messages import get as t
 
 SLUG = "qwen"
+SITE = "https://bailian.console.aliyun.com"
 FIELDS = [
     {"key": "ak", "label_key": "qwen.field.ak"},
     {"key": "sk", "label_key": "qwen.field.sk", "secret": True},
