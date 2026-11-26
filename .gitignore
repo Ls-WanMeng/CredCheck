@@ -1,5 +1,7 @@
 /wmyjdevelop
 # 本地配置
-**/CredCheck-config
+**/CredCheck-config/accounts.yaml
 
 **/__pycache__
+.venv/
+dist

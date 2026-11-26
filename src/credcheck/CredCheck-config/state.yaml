@@ -1,0 +1,4 @@
+# credcheck 运行状态｜记着上次查了哪些平台，删掉就重新学
+# last: 逗号分隔的平台短名
+
+last: qwen,openrouter
