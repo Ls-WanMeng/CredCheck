@@ -327,8 +327,7 @@ def edit_accounts():
 # ---------- config 子命令 ----------
 
 def config_parser():
-    ap = argparse.ArgumentParser(prog="credcheck config",
-                                 description=t("config.description"))
+    ap = short_parser("credcheck config", t("config.description"))
     ap.add_argument("--import", dest="import_file", metavar="导入文件",
                     help=t("config.import"))
     ap.add_argument("--export", dest="export_dir", metavar="导出文件夹",
@@ -516,6 +515,66 @@ def disp_width(text):
     return sum(2 if ord(c) > 0x2E7F else 1 for c in str(text))
 
 
+class DispHelpFormatter(argparse.RawDescriptionHelpFormatter):
+    """argparse 按字符数对齐，中文占两列会歪；这里一律按显示宽度算。"""
+
+    def add_argument(self, action):
+        """记录最长的参数写法（按显示宽度），并把这条登记进待画的清单。"""
+        if action.help is not argparse.SUPPRESS:
+            invocations = [self._format_action_invocation(action)]
+            for sub in self._iter_indented_subactions(action):
+                invocations.append(self._format_action_invocation(sub))
+            wid = max(disp_width(item) for item in invocations) + self._current_indent
+            self._action_max_length = max(self._action_max_length, wid)
+            self._add_item(self._format_action, [action])
+
+    def _split_disp(self, text, width):
+        """按显示宽度折行，中文不会被算少。"""
+        lines, cur, cur_w = [], "", 0
+        for ch in text:
+            w = disp_width(ch)
+            if cur and cur_w + w > width:
+                lines.append(cur)
+                cur, cur_w = "", 0
+            cur += ch
+            cur_w += w
+        if cur or not lines:
+            lines.append(cur)
+        return lines
+
+    def _format_action(self, action):
+        help_position = min(self._action_max_length + 2, self._max_help_position)
+        help_width = max(self._width - help_position, 11)
+        action_width = help_position - self._current_indent - 2
+        header = self._format_action_invocation(action)
+        pad = " " * self._current_indent
+
+        if not action.help:
+            return self._join_parts([pad + header + "\n"])
+
+        if disp_width(header) <= action_width:
+            head = pad + header + " " * (action_width - disp_width(header) + 2)
+            indent_first = 0
+        else:
+            head = pad + header + "\n"
+            indent_first = help_position
+
+        parts = [head]
+        if action.help and action.help.strip():
+            text = self._expand_help(action)
+            if text:
+                lines = self._split_disp(text, help_width)
+                parts.append(" " * indent_first + lines[0] + "\n")
+                for line in lines[1:]:
+                    parts.append(" " * help_position + line + "\n")
+        elif not head.endswith("\n"):
+            parts.append("\n")
+
+        for sub in self._iter_indented_subactions(action):
+            parts.append(self._format_action(sub))
+        return self._join_parts(parts)
+
+
 def start_rows(plats, names, configured, picked=None):
     """把清单拼成行：`[o]1 qwen 千问平台......... 已导入`，点线补到同一列。"""
     head = []
@@ -545,25 +604,79 @@ def _ansi_on():
 
 
 def _read_key():
-    """读一个按键（Windows 用 msvcrt）；返回 up/down/space/enter/quit/other。"""
+    """读一个按键，统一返回 up/down/space/enter/quit/interrupt/other。"""
+    if os.name == "nt":
+        try:
+            import msvcrt
+        except ImportError:
+            return None
+        key = msvcrt.getch()
+        if key in (b"\x00", b"\xe0"):  # 方向键是两段式
+            second = msvcrt.getch().decode(errors="ignore").upper()
+            return {"H": "up", "P": "down", "K": "left", "M": "right"}.get(second, "other")
+        return _key_of(key)
+    return _read_key_posix()
+
+
+def _key_of(seq):
+    """原始字节转按键名。方向键在 POSIX 上是 ESC [ A/B/C/D，在 Termux 上可能是 ESC O A/B。"""
+    if seq in (b"\x1b[A", b"\x1bOA"):
+        return "up"
+    if seq in (b"\x1b[B", b"\x1bOB"):
+        return "down"
+    if seq in (b"\x1b[C", b"\x1bOC"):
+        return "right"
+    if seq in (b"\x1b[D", b"\x1bOD"):
+        return "left"
+    if seq.startswith(b"\x1b"):
+        return "other"
+    if seq in (b"\r", b"\n"):
+        return "enter"
+    if seq == b" ":
+        return "space"
+    if seq in (b"q", b"Q"):
+        return "quit"
+    if seq in (b"\x03", b"\x04"):
+        return "interrupt"
+    if seq == b"k":
+        return "up"
+    if seq == b"j":
+        return "down"
+    if len(seq) == 1 and 0x31 <= seq[0] <= 0x39:  # 1~9 直接选
+        return "digit" + chr(seq[0])
+    return "other"
+
+
+def _read_key_posix():
+    """类 Unix（含 Termux）：临时切原始模式读一个键，ESC 后面把转义序列补齐。"""
+    if not sys.stdin.isatty():
+        return None
     try:
-        import msvcrt
+        import select
+        import termios
+        import tty
     except ImportError:
         return None
-    key = msvcrt.getch()
-    if key in (b"\x00", b"\xe0"):
-        return {b"H": "up", b"P": "down"}.get(msvcrt.getch(), "other")
-    if key in (b"\r", b"\n"):
-        return "enter"
-    if key == b" ":
-        return "space"
-    if key in (b"q", b"Q", b"\x1b"):
-        return "quit"
-    if key == b"k":
-        return "up"
-    if key == b"j":
-        return "down"
-    return "other"
+
+    fd = sys.stdin.fileno()
+    try:
+        old = termios.tcgetattr(fd)
+    except Exception:
+        return None
+    try:
+        tty.setraw(fd)
+        seq = os.read(fd, 1)
+        # 方向键：ESC 后面还有 [ 或 O 加一个字母，稍等一小会儿再读
+        while len(seq) < 3 and select.select([fd], [], [], 0.05)[0]:
+            seq += os.read(fd, 1)
+    except Exception:
+        return None
+    finally:
+        try:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        except Exception:
+            pass
+    return _key_of(seq)
 
 
 def _repaint(lines, previous):
@@ -596,8 +709,16 @@ def _pick_by_text(plats, names, configured):
     return picked
 
 
+def _toggle(picked, name):
+    """同一个平台再按一次就取消。"""
+    if name in picked:
+        picked.remove(name)
+    else:
+        picked.append(name)
+
+
 def start_selector():
-    """交互多选：空格选中/取消，↑↓ 移动，回车开始查，q 退出。返回选中的平台名。"""
+    """交互多选：空格选中/取消，↑↓ 移动，数字直接选，回车开始查，q 退出。"""
     plats = providers()
     names = list(plats)
     configured = [n for n in names if load_credentials(plats[n])]
@@ -627,19 +748,20 @@ def start_selector():
         key = _read_key()
         if key is None:
             return _pick_by_text(plats, names, configured)
-        if key == "quit":
+        if key in ("quit", "interrupt"):
             print()
             return []
-        if key == "up":
+        if key == "up" or key == "left":
             cursor = (cursor - 1) % len(names)
-        elif key == "down":
+        elif key == "down" or key == "right":
             cursor = (cursor + 1) % len(names)
         elif key == "space":
-            name = names[cursor]
-            if name in picked:
-                picked.remove(name)
-            else:
-                picked.append(name)
+            _toggle(picked, names[cursor])
+        elif key.startswith("digit"):
+            index = int(key[5:]) - 1
+            if 0 <= index < len(names):
+                cursor = index
+                _toggle(picked, names[index])
         elif key == "enter":
             print()
             return [n for n in names if n in picked]
@@ -655,18 +777,49 @@ def run_start():
 
 # ---------- 入口 ----------
 
-def config_help_text():
-    """帮助末尾：快捷入口、配置选项，各一行标题，命令逐条缩进列在下面。"""
-    out = []
+def platform_list_text(plats, names):
+    """平台列表：名字按显示宽度对齐，后面对中文标题，一行一个。"""
+    width = max(disp_width(name) for name in names + ["all"]) + 2
+    rows = [t("cli.platforms_heading")]
+    for name in names:
+        rows.append("  " + name + " " * (width - disp_width(name)) + title_of(plats[name]))
+    rows.append("  all" + " " * (width - 3) + t("cli.all_title"))
+    return "\n".join(rows)
+
+
+def help_epilog(plats, names):
+    """帮助末尾：平台列表、快捷入口、配置选项、配置目录，一段一块。"""
+    blocks = [platform_list_text(plats, names)]
     for heading, body in (("cli.start_heading", "cli.start_help"),
                           ("cli.config_heading", "cli.config_help")):
-        if out:
-            out.append("")
-        out.append(t(heading))
+        lines = [t(heading)]
         for item in t(body).splitlines():
             if item.strip():
-                out.append("  " + item.strip())
-    return "\n".join(out)
+                lines.append("  " + item.strip())
+        blocks.append("\n".join(lines))
+    blocks.append(t("cli.config_dir_heading") + "\n"
+                  + "  " + t("cli.config_dir_line", path=CONFIG_DIR))
+    return "\n\n".join(blocks)
+
+
+def _localize_heads(ap):
+    """把 argparse 自带的表头换成中文（拿不到内部对象就算了，不影响功能）。"""
+    for attr, key in (("_positionals", "cli.head_positional"),
+                      ("_optionals", "cli.head_options")):
+        group = getattr(ap, attr, None)
+        if group is not None:
+            group.title = t(key)
+
+
+def short_parser(prog, description, epilog=None):
+    """小号 parser：-h 文案走 yaml，参数/选项表头是中文。"""
+    ap = argparse.ArgumentParser(prog=prog, add_help=False,
+                                 description=description,
+                                 epilog=epilog,
+                                 formatter_class=DispHelpFormatter)
+    _localize_heads(ap)
+    ap.add_argument("-h", "--help", action="help", help=t("cli.help_flag"))
+    return ap
 
 
 def main(argv=None):
@@ -684,17 +837,19 @@ def main(argv=None):
 
     plats = providers()
     names = list(plats)
-    ap = argparse.ArgumentParser(prog="credcheck",
-                                 description=t("cli.description", names="、".join(names)),
-                                 epilog=config_help_text(),
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("provider", nargs="?", default=None, choices=names + ["all"],
+    ap = short_parser("credcheck", t("cli.description"), epilog=help_epilog(plats, names))
+    ap.add_argument("provider", nargs="?", default=None, metavar="平台",
                     help=t("cli.provider"))
     ap.add_argument("--json", action="store_true", help=t("cli.json"))
     ap.add_argument("--reset", action="store_true", help=t("cli.reset"))
     ap.add_argument("-a", "--all", dest="all_platforms", action="store_true",
                     help=t("cli.all"))
     args = ap.parse_args(argv)
+
+    # 平台名自己校验：argparse 的英文报错会把整串平台名糊在终端上
+    if args.provider and args.provider not in names + ["all"]:
+        print(t("cli.bad_platform", input=args.provider), file=sys.stderr)
+        return 2
 
     configured = [n for n in names if load_credentials(plats[n])]
     if args.provider == "all" or args.all_platforms:
