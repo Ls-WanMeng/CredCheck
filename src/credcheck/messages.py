@@ -26,7 +26,6 @@ DEFAULTS = {
         "json": "输出 JSON",
         "reset": "忘掉已保存的凭据，重新输入",
         "all": "加载所有已经配好凭据的平台（默认只查上次查过的）",
-        "config_epilog": "凭据管理另开一档：credcheck config --import 文件 | --export 文件夹 | --edit",
         "none_configured": "还没有任何平台的凭据，单独跑一个平台按提示录入，例如：{prog} deepseek",
     },
     "config": {

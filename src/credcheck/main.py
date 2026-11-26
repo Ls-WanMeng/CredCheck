@@ -525,8 +525,7 @@ def main(argv=None):
     plats = providers()
     names = list(plats)
     ap = argparse.ArgumentParser(prog="credcheck",
-                                 description=t("cli.description", names="、".join(names)),
-                                 epilog=t("cli.config_epilog"))
+                                 description=t("cli.description", names="、".join(names)))
     ap.add_argument("provider", nargs="?", default=None, choices=names + ["all"],
                     help=t("cli.provider"))
     ap.add_argument("--json", action="store_true", help=t("cli.json"))
