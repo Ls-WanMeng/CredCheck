@@ -61,12 +61,12 @@ pipx install https://github.com/USER/credcheck/releases/latest/download/credchec
 升级、卸载：
 
 ```bash
-pip install --upgrade --force-reinstall https://github.com/USER/credcheck/releases/latest/download/credcheck-0.1.0-py3-none-any.whl
-pip uninstall credcheck
-
-uv tool upgrade credcheck     # 或直接重跑一遍 install
-uv tool uninstall credcheck
+credcheck update               # 查 Release 最新版，有新版就地重装（推荐）
+pip uninstall credcheck        # 卸载
+uv tool uninstall credcheck    # 用 uv tool 装的用这条卸
 ```
+
+`credcheck update` 走 GitHub Releases API 找最新的 wheel，比版本号决定装不装，当前环境没 pip 时会自动改走 `uv pip`。仓库地址写在 `src/credcheck/update.py` 顶上的 `REPO` 常量里，填 `owner/repo` 或者直接粘 GitHub 链接都行；没填时它只提示一句「还没填仓库地址」，不影响查余额。
 
 ## 怎么用
 
@@ -76,6 +76,7 @@ credcheck all             # 所有已配好凭据的平台（同 -a）
 credcheck deepseek        # 只查一个
 credcheck start           # 多选清单：空格选中/取消，↑↓ 移动，回车开查，q 退出
 credcheck --json          # JSON 输出
+credcheck update          # 查有没有新版，有就就地重装
 credcheck deepseek --reset  # 忘掉这个平台存过的凭据，重新录入
 ```
 
@@ -118,6 +119,8 @@ pip install dist/credcheck-0.1.0-py3-none-any.whl
 ## 发 Release
 
 把 `dist/credcheck-0.1.0-py3-none-any.whl` 传到 GitHub Release 即可，资产名保持原样别改。上面的安装命令走的是 `releases/latest/download/<文件名>`，所以它认的就是「最新一版里叫这个名字的那个文件」——版本一升，命令里的文件名也得跟着换。
+
+`credcheck update` 走的是 GitHub API 找最新 Release 里的 `.whl`，不挑资产名，只要求那条直链和实际文件名对得上。发版前顺手确认 `src/credcheck/update.py` 里的 `REPO` 和仓库实际地址一致。
 
 ## 配置文件
 
