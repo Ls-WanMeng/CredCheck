@@ -61,8 +61,8 @@ class ApiError(Exception):
 
 def providers():
     """延迟导入：平台模块反过来 from .main import，这时本模块已经装配好了。"""
-    from . import qwen
-    return {"qwen": qwen}
+    from . import deepseek, qwen
+    return {"qwen": qwen, "deepseek": deepseek}
 
 
 # ---------- 凭据 ----------
