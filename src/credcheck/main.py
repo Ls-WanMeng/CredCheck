@@ -12,9 +12,10 @@
     summary(rep) 一句话结论，向导验证通过时打印
     render(rep)  把报告转成终端文本行（标题行和分隔线由本模块加）
 
-配置只有 yaml 两处，都在 CredCheck-config/ 下：
+配置只有 yaml，都在 CredCheck-config/ 下：
     accounts.yaml  各平台凭据（600，git 里忽略）
     messages.yaml  全部界面文案
+    state.yaml     上次查了哪些平台（不带参数时就按它来，-a 才查全部）
 不读环境变量，也不写 json。参数解析、向导、脱敏、格式化都在本模块。
 """
 import argparse
@@ -35,6 +36,11 @@ from .messages import CONFIG_DIR, block, get as t
 ACCOUNTS_FILE = os.path.join(CONFIG_DIR, "accounts.yaml")
 ACCOUNTS_HEADER = """# credcheck 凭据｜权限 600，别提交，别发给别人
 # 每个平台一个节点，字段名和代码里 FIELDS 的 key 对应
+
+"""
+STATE_FILE = os.path.join(CONFIG_DIR, "state.yaml")
+STATE_HEADER = """# credcheck 运行状态｜记着上次查了哪些平台，删掉就重新学
+# last: 逗号分隔的平台短名
 
 """
 RULE = "  " + "─" * 36
@@ -175,6 +181,24 @@ def drop_credentials(provider):
 def mask(token):
     token = str(token or "")
     return "****" if len(token) < 9 else "%s****%s" % (token[:4], token[-4:])
+
+
+# ---------- 上次查过的平台 ----------
+
+def load_last():
+    """读 state.yaml 里的 last，返回平台短名列表；读不出就当没记录。"""
+    value = yamlconf.read(STATE_FILE).get("last")
+    if not isinstance(value, str):
+        return []
+    return [n.strip() for n in value.split(",") if n.strip()]
+
+
+def save_last(targets):
+    """记下这次查了哪些平台，下次不带参数就按这个来；写不进去不影响查询。"""
+    try:
+        yamlconf.write(STATE_FILE, {"last": ",".join(targets)}, header=STATE_HEADER)
+    except OSError:
+        pass
 
 
 def import_accounts(path):
@@ -507,17 +531,26 @@ def main(argv=None):
                     help=t("cli.provider"))
     ap.add_argument("--json", action="store_true", help=t("cli.json"))
     ap.add_argument("--reset", action="store_true", help=t("cli.reset"))
+    ap.add_argument("-a", "--all", dest="all_platforms", action="store_true",
+                    help=t("cli.all"))
     args = ap.parse_args(argv)
 
     # 不指定平台：只拉已经有凭据的，一个都没有就打印帮助
-    if args.provider in (None, "all"):
-        targets = [n for n in names if load_credentials(plats[n])]
-        if not targets:
-            ap.print_help()
-            print("\n" + t("cli.none_configured", prog=ap.prog))
-            return 0
-    else:
+    configured = [n for n in names if load_credentials(plats[n])]
+    if args.provider == "all" or args.all_platforms:
+        # -a / --all / all：所有已经配好凭据的
+        targets = configured
+    elif args.provider:
         targets = [args.provider]
+    else:
+        # 不带参数：先按上次查过的来；没有记录（或记录里的平台没了凭据）就退回全部已配置
+        targets = [n for n in load_last() if n in configured]
+        if not targets:
+            targets = configured
+    if not targets:
+        ap.print_help()
+        print("\n" + t("cli.none_configured", prog=ap.prog))
+        return 0
 
     results = []
     for name in targets:
@@ -558,6 +591,7 @@ def main(argv=None):
         for p, report, note in results:
             render_report(p, report, note)
 
+    save_last([p.SLUG for p, _report, _note in results])
     return 1 if results and all(r.get("错误") for _, r, _ in results) else 0
 
 
