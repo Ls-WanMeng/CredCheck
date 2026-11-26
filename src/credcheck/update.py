@@ -16,7 +16,7 @@ from importlib import metadata
 from .messages import get as t
 
 PACKAGE = "credcheck"
-REPO = "USER/credcheck"
+REPO = "Ls-WanMeng/CredCheck"
 API = "https://api.github.com/repos/%s/releases/latest"
 TIMEOUT = 15
 
