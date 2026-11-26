@@ -22,6 +22,7 @@ import getpass
 import json
 import os
 import ssl
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -239,9 +240,102 @@ def export_accounts(folder):
     return 0
 
 
+def _open_file(path):
+    """用系统默认程序打开文件，不依赖编辑器环境变量。"""
+    if os.name == "nt":
+        os.startfile(path)  # noqa: S606 - 只在 Windows 上、只开自己写的配置文件
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def show_status():
+    """列出 accounts.yaml 里各平台的现状：配了哪些字段、缺什么、备注。"""
+    data = yamlconf.read(ACCOUNTS_FILE)
+    plats = providers()
+    names = [n for n in plats if n in data] + [n for n in data if n not in plats]
+    if not names:
+        print(t("config.empty", path=ACCOUNTS_FILE))
+        return 0
+
+    print(t("config.status_title", path=ACCOUNTS_FILE))
+    for name in names:
+        provider, section = plats.get(name), data.get(name)
+        if provider is None or not isinstance(section, dict):
+            print("  " + pad(name, 12) + t("config.status_unknown"))
+            continue
+        shown = []
+        for f in provider.FIELDS:
+            value = str(section.get(f["key"]) or "").strip()
+            if value:
+                shown.append("%s=%s" % (f["key"], mask(value) if f.get("secret") else value))
+        missing = [f["key"] for f in provider.FIELDS
+                   if not f.get("optional") and not str(section.get(f["key"]) or "").strip()]
+        text = " ".join(shown) if shown else t("config.status_empty")
+        if missing:
+            text += t("config.status_missing", fields="、".join(missing))
+        if section.get("note"):
+            text += t("config.status_note", note=section["note"])
+        print("  " + pad(name, 12) + text)
+    return 0
+
+
+def edit_accounts():
+    """--edit：拿系统默认程序打开 accounts.yaml，改完回来核对一遍。"""
+    if not os.path.exists(ACCOUNTS_FILE):
+        yamlconf.write(ACCOUNTS_FILE, {}, mode=0o600, header=ACCOUNTS_HEADER)
+    try:
+        _open_file(ACCOUNTS_FILE)
+    except OSError as e:
+        print(t("config.edit_fail", path=ACCOUNTS_FILE, error=e))
+        return 1
+    print(t("config.edit_opened", path=ACCOUNTS_FILE))
+    if sys.stdin.isatty():
+        try:
+            input(t("config.edit_done"))
+        except EOFError:
+            pass
+    print()
+    return show_status()
+
+
+# ---------- config 子命令 ----------
+
+def config_parser():
+    ap = argparse.ArgumentParser(prog="credcheck config",
+                                 description=t("config.description"))
+    ap.add_argument("--import", dest="import_file", metavar="文件",
+                    help=t("config.import"))
+    ap.add_argument("--export", dest="export_dir", metavar="文件夹",
+                    help=t("config.export"))
+    ap.add_argument("--edit", action="store_true", help=t("config.edit"))
+    return ap
+
+
+def run_config(argv):
+    ap = config_parser()
+    args = ap.parse_args(argv)
+    if not (args.import_file or args.export_dir or args.edit):
+        ap.print_help()
+        print("\n" + t("config.usage_hint"))
+        return 0
+
+    code = 0
+    if args.import_file:
+        code = import_accounts(args.import_file) or code
+    if args.export_dir:
+        code = export_accounts(args.export_dir) or code
+    if args.edit:
+        code = edit_accounts() or code
+    return code
+
+
 def _indent(text):
     for line in str(text).splitlines():
         print("  " + line if line else "")
+
+
 
 
 def _ask_fields(provider, existing=None):
@@ -394,28 +488,26 @@ def render_report(provider, report, note=""):
 # ---------- 入口 ----------
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # 先认子命令：config 只动配置文件，不查接口
+    if argv and argv[0] == "config":
+        return run_config(argv[1:])
+    # 旧写法直接说清楚挪到哪了，表里别再混用
+    for arg in argv:
+        if arg in ("--import", "--export"):
+            print(t("config.moved") + " " + t("config.usage_hint"))
+            return 2
+
     plats = providers()
     names = list(plats)
     ap = argparse.ArgumentParser(prog="credcheck",
-                                 description=t("cli.description", names="、".join(names)))
+                                 description=t("cli.description", names="、".join(names)),
+                                 epilog=t("cli.config_epilog"))
     ap.add_argument("provider", nargs="?", default=None, choices=names + ["all"],
                     help=t("cli.provider"))
     ap.add_argument("--json", action="store_true", help=t("cli.json"))
     ap.add_argument("--reset", action="store_true", help=t("cli.reset"))
-    ap.add_argument("--import", dest="import_file", metavar="文件",
-                    help=t("cli.import"))
-    ap.add_argument("--export", dest="export_dir", metavar="文件夹",
-                    help=t("cli.export"))
     args = ap.parse_args(argv)
-
-    # 导入/导出只动文件，不查接口
-    if args.import_file or args.export_dir:
-        code = 0
-        if args.import_file:
-            code = import_accounts(args.import_file) or code
-        if args.export_dir:
-            code = export_accounts(args.export_dir) or code
-        return code
 
     # 不指定平台：只拉已经有凭据的，一个都没有就打印帮助
     if args.provider in (None, "all"):
