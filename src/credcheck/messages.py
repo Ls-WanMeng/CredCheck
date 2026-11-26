@@ -26,7 +26,6 @@ DEFAULTS = {
         "json": "输出 JSON",
         "reset": "忘掉已保存的凭据，重新输入",
         "all": "加载所有已经配好凭据的平台（默认只查上次查过的）",
-        "all_moved": "all 不再当平台名用了：想挑平台跑 credcheck start，想全查加 -a。",
         "start_heading": "快捷入口",
         "start_help": "credcheck start",
         "config_heading": "配置选项",

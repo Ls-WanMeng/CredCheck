@@ -676,10 +676,6 @@ def main(argv=None):
         return run_config(argv[1:])
     if argv and argv[0] == "start":
         return run_start()
-    # all 不再当平台名用，说清楚换成什么
-    if argv and argv[0] == "all":
-        print(t("cli.all_moved"))
-        return 2
     # 旧写法直接说清楚挪到哪了，表里别再混用
     for arg in argv:
         if arg in ("--import", "--export"):
@@ -692,7 +688,7 @@ def main(argv=None):
                                  description=t("cli.description", names="、".join(names)),
                                  epilog=config_help_text(),
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("provider", nargs="?", default=None, choices=names,
+    ap.add_argument("provider", nargs="?", default=None, choices=names + ["all"],
                     help=t("cli.provider"))
     ap.add_argument("--json", action="store_true", help=t("cli.json"))
     ap.add_argument("--reset", action="store_true", help=t("cli.reset"))
@@ -701,8 +697,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     configured = [n for n in names if load_credentials(plats[n])]
-    if args.all_platforms:
-        # -a / --all：所有已经配好凭据的
+    if args.provider == "all" or args.all_platforms:
+        # all 平台名或 -a/--all：所有已经配好凭据的
         targets = configured
     elif args.provider:
         targets = [args.provider]
