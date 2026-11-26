@@ -16,12 +16,16 @@
     accounts.yaml  各平台凭据（600，git 里忽略）
     messages.yaml  全部界面文案
     state.yaml     上次查了哪些平台（不带参数时就按它来，-a 才查全部）
-不读环境变量，也不写 json。参数解析、向导、脱敏、格式化都在本模块。
+配置只认 yaml，不靠环境变量；只有 --edit 会看 VISUAL/EDITOR 挑编辑器。
+参数解析、向导、脱敏、格式化都在本模块。
 """
 import argparse
 import getpass
 import json
 import os
+import re
+import shlex
+import shutil
 import ssl
 import subprocess
 import sys
@@ -264,14 +268,48 @@ def export_accounts(folder):
     return 0
 
 
+def _split_cmd(value):
+    """把 EDITOR 这类字符串拆成命令 + 参数；Windows 的反斜杠不能被吃掉。"""
+    try:
+        parts = shlex.split(value, posix=(os.name != "nt"))
+    except ValueError:
+        parts = value.split()
+    return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] == '"' else p for p in parts]
+
+
+def _editor_cmd():
+    """当前终端的默认编辑器：先看 VISUAL/EDITOR，再在 PATH 里找常见的。"""
+    for key in ("VISUAL", "EDITOR"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            cmd = _split_cmd(value)
+            if cmd:
+                return cmd
+    for name in ("nano", "vim", "vi", "micro", "emacs"):
+        found = shutil.which(name)
+        if found:
+            return [found]
+    return None
+
+
+def _run_editor(path):
+    """把终端交给编辑器，编辑完它会退出，我们再读文件。返回 None=没编辑器，False=起不来。"""
+    cmd = _editor_cmd()
+    if cmd is None:
+        return None
+    print(t("config.edit_opened", path=path, editor=os.path.basename(cmd[0])))
+    try:
+        # 不 check：编辑器以非零码退出也算改完了，文件才是准的
+        subprocess.run(cmd + [path], check=False)
+    except OSError as e:
+        print(t("config.edit_fail", path=path, error=e))
+        return False
+    return True
+
+
 def _open_file(path):
-    """用系统默认程序打开文件，不依赖编辑器环境变量。"""
-    if os.name == "nt":
-        os.startfile(path)  # noqa: S606 - 只在 Windows 上、只开自己写的配置文件
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    else:
-        subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    """Windows 上没终端编辑器时的退路：交给系统关联的窗口程序。"""
+    os.startfile(path)  # noqa: S606 - 只在 Windows 上、只开自己写的配置文件
 
 
 def show_status():
@@ -306,20 +344,27 @@ def show_status():
 
 
 def edit_accounts():
-    """--edit：拿系统默认程序打开 accounts.yaml，改完回来核对一遍。"""
+    """--edit：交给当前终端的默认编辑器，改完回来核对一遍。"""
     if not os.path.exists(ACCOUNTS_FILE):
         yamlconf.write(ACCOUNTS_FILE, {}, mode=0o600, header=ACCOUNTS_HEADER)
-    try:
-        _open_file(ACCOUNTS_FILE)
-    except OSError as e:
-        print(t("config.edit_fail", path=ACCOUNTS_FILE, error=e))
-        return 1
-    print(t("config.edit_opened", path=ACCOUNTS_FILE))
-    if sys.stdin.isatty():
+
+    opened = _run_editor(ACCOUNTS_FILE)
+    if opened is None:
+        if os.name != "nt":
+            print(t("config.edit_no_editor"))
+            return 1
         try:
-            input(t("config.edit_done"))
-        except EOFError:
-            pass
+            _open_file(ACCOUNTS_FILE)
+        except OSError as e:
+            print(t("config.edit_fail", path=ACCOUNTS_FILE, error=e))
+            return 1
+        if sys.stdin.isatty():
+            try:
+                input(t("config.edit_done"))
+            except EOFError:
+                pass
+    elif opened is False:
+        return 1
     print()
     return show_status()
 
@@ -529,17 +574,20 @@ class DispHelpFormatter(argparse.RawDescriptionHelpFormatter):
             self._add_item(self._format_action, [action])
 
     def _split_disp(self, text, width):
-        """按显示宽度折行，中文不会被算少。"""
+        """按显示宽度折行：中文按两列算，连续的英文/符号整块搬，不拦腰截断。"""
+        chunks = re.findall(r"[!-~]+|\s+|.", text)
         lines, cur, cur_w = [], "", 0
-        for ch in text:
-            w = disp_width(ch)
+        for chunk in chunks:
+            w = disp_width(chunk)
             if cur and cur_w + w > width:
-                lines.append(cur)
+                lines.append(cur.rstrip())
                 cur, cur_w = "", 0
-            cur += ch
+                if chunk.isspace():
+                    continue
+            cur += chunk
             cur_w += w
-        if cur or not lines:
-            lines.append(cur)
+        if cur.strip() or not lines:
+            lines.append(cur.rstrip())
         return lines
 
     def _format_action(self, action):
