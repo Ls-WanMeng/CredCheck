@@ -91,30 +91,30 @@ credcheck config --export D:\备份目录   # 把 accounts.yaml 原样导出一�
 
 ## 自己编译
 
-需要 uv 或 hatch 之一，在项目根目录：
+需要 hatch（`pipx install hatch`，或者 `pip install --user hatch`），在项目根目录：
 
 ```bash
-uv build        # 产物在 dist/：credcheck-0.1.0.tar.gz / credcheck-0.1.0-py3-none-any.whl
-hatch build     # 同样两个产物，名字一致
+hatch build     # 产物在 dist/：credcheck-0.1.0.tar.gz / credcheck-0.1.0-py3-none-any.whl
 ```
 
-不安装直接跑源码：
+不想打包，改完源码直接跑：
 
 ```bash
-uv run credcheck --help
+pip install -e .    # 可编辑安装，之后改代码立刻生效
+credcheck --help
 ```
 
-装本地这份验证：
+装本地这份产物验证：
 
 ```bash
-pip install dist/credcheck-0.1.0-py3-none-any.whl
+pip install --force-reinstall dist/credcheck-0.1.0-py3-none-any.whl
 ```
 
 打包时不会带上本地的 `CredCheck-config/`（`pyproject.toml` 里 `tool.hatch.build.exclude` 排掉了），所以别把凭据打进安装包。
 
 ## 发 Release
 
-`uv build` 出来的两个都传上去：`credcheck-0.1.0-py3-none-any.whl` 和 `credcheck-0.1.0.tar.gz`。**优先 wheel**，脚本装的就是它；`.tar.gz` 是源码包，只在没有 wheel 时才拿去现场构建。资产名不用背，`install.sh` 和 `credcheck update` 都按扩展名从 API 里挑，多传几个别的附件也不影响。
+`hatch build` 出来的两个都传上去：`credcheck-0.1.0-py3-none-any.whl` 和 `credcheck-0.1.0.tar.gz`。**优先 wheel**，脚本装的就是它；`.tar.gz` 是源码包，只在没有 wheel 时才拿去现场构建。资产名不用背，`install.sh` 和 `credcheck update` 都按扩展名从 API 里挑，多传几个别的附件也不影响。
 
 顺带两件事：
 
