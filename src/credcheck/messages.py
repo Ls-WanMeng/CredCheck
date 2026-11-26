@@ -30,9 +30,7 @@ DEFAULTS = {
         "start_heading": "快捷入口",
         "start_help": "credcheck start",
         "config_heading": "配置选项",
-        "config_help": "credcheck config --import 文件\n"
-                       "credcheck config --export 文件夹\n"
-                       "credcheck config --edit",
+        "config_help": "credcheck config --import 导入文件 --export 导出文件夹 --edit",
         "none_configured": "还没有任何平台的凭据，单独跑一个平台按提示录入，例如：{prog} deepseek",
     },
     "start": {
@@ -46,7 +44,7 @@ DEFAULTS = {
     },
     "config": {
         "description": "管理 accounts.yaml：导入、导出，或者直接改",
-        "usage_hint": "用法：credcheck config --import 文件 / --export 文件夹 / --edit",
+        "usage_hint": "用法：credcheck config --import 导入文件 --export 导出文件夹 --edit",
         "moved": "导入、导出挪到 config 子命令了：",
         "import": "从指定 yaml 文件导入凭据，合并进 accounts.yaml",
         "export": "把 accounts.yaml 导出到指定文件夹（文件名不变）",

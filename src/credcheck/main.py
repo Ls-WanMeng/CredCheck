@@ -329,9 +329,9 @@ def edit_accounts():
 def config_parser():
     ap = argparse.ArgumentParser(prog="credcheck config",
                                  description=t("config.description"))
-    ap.add_argument("--import", dest="import_file", metavar="文件",
+    ap.add_argument("--import", dest="import_file", metavar="导入文件",
                     help=t("config.import"))
-    ap.add_argument("--export", dest="export_dir", metavar="文件夹",
+    ap.add_argument("--export", dest="export_dir", metavar="导出文件夹",
                     help=t("config.export"))
     ap.add_argument("--edit", action="store_true", help=t("config.edit"))
     return ap
