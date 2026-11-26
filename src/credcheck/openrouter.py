@@ -6,6 +6,7 @@ from .main import RULE, ApiError, as_float, get_json, money, pad
 from .messages import get as t
 
 SLUG = "openrouter"
+SITE = "https://openrouter.ai"
 FIELDS = [
     {"key": "api_key", "label_key": "openrouter.field.api_key", "secret": True},
 ]

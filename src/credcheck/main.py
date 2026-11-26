@@ -826,12 +826,18 @@ def run_start():
 # ---------- 入口 ----------
 
 def platform_list_text(plats, names):
-    """平台列表：名字按显示宽度对齐，后面对中文标题，一行一个。"""
-    width = max(disp_width(name) for name in names + ["all"]) + 2
+    """平台列表：名字、中文标题各按显示宽度对齐，最后跟官网地址，一行一个。"""
+    name_w = max(disp_width(name) for name in names + ["all"]) + 2
+    title_w = max(disp_width(title_of(plats[name])) for name in names) + 2
+
     rows = [t("cli.platforms_heading")]
     for name in names:
-        rows.append("  " + name + " " * (width - disp_width(name)) + title_of(plats[name]))
-    rows.append("  all" + " " * (width - 3) + t("cli.all_title"))
+        title = title_of(plats[name])
+        row = ("  " + name + " " * (name_w - disp_width(name))
+               + title + " " * (title_w - disp_width(title))
+               + getattr(plats[name], "SITE", ""))
+        rows.append(row.rstrip())
+    rows.append("  all" + " " * (name_w - 3) + t("cli.all_title"))
     return "\n".join(rows)
 
 
