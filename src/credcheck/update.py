@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""自更新：查 GitHub 最新 Release 里的 wheel，和本地版本比一比，旧就地重装。
+"""自更新：查 GitHub 最新 Release，和本地版本比一比，旧就重装。
 
-仓库地址就下面 REPO 这一行，填 owner/repo，也可以直接粘 https://github.com/... 的链接，
-拼 API 和下载地址时会自己剥掉前缀。没填就没法更新，其它功能不受影响。
+安装走仓库根目录的 install.sh（优先 wheel，没有就退回 .tar.gz）；拿不到脚本或本机
+没有 sh 时，退回自己拼 pip / uv 命令直接装。仓库地址只认下面 REPO 这一行。
 """
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from importlib import metadata
@@ -18,6 +20,7 @@ from .messages import get as t
 PACKAGE = "credcheck"
 REPO = "Ls-WanMeng/CredCheck"
 API = "https://api.github.com/repos/%s/releases/latest"
+RAW = "https://raw.githubusercontent.com/%s/main/install.sh"
 TIMEOUT = 15
 
 
@@ -51,11 +54,15 @@ def version_key(text):
     return tuple(int(n) for n in re.findall(r"\d+", str(text)))
 
 
-def _get(url):
-    req = urllib.request.Request(url, headers={
+def _headers(accept):
+    return {
         "User-Agent": "%s/%s" % (PACKAGE, installed_version() or "dev"),
-        "Accept": "application/vnd.github+json",
-    })
+        "Accept": accept,
+    }
+
+
+def _get(url, accept="application/vnd.github+json"):
+    req = urllib.request.Request(url, headers=_headers(accept))
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             return json.loads(resp.read().decode("utf-8", "replace"))
@@ -69,20 +76,71 @@ def _get(url):
         raise UpdateError(t("update.net_fail", error="返回的不是 JSON")) from None
 
 
+def _fetch_text(url):
+    """取一段纯文本（install.sh）。失败抛异常，由调用方决定要不要退回。"""
+    req = urllib.request.Request(url, headers=_headers("text/plain"))
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        return resp.read().decode("utf-8", "replace")
+
+
 def latest_release():
-    """查最新 Release，返回 (标签, wheel 下载地址)。挑纯 Python 包优先。"""
+    """查最新 Release，返回 (标签, 安装包地址)。
+
+    优先纯 Python wheel，其次任意 wheel，都没有才退回 .tar.gz。
+    """
     data = _get(API % repo_slug())
     if not isinstance(data, dict):
         raise UpdateError(t("update.net_fail", error="返回格式不对"))
 
     tag = str(data.get("tag_name") or "")
-    wheels = [a for a in (data.get("assets") or [])
-              if str(a.get("name") or "").endswith(".whl")]
+
+    def by_ext(ext):
+        return [a for a in (data.get("assets") or [])
+                if str(a.get("name") or "").endswith(ext)]
+
+    wheels = by_ext(".whl")
     pure = [a for a in wheels if "-py3-none-any.whl" in str(a.get("name"))]
-    picked = pure or wheels
+    picked = pure or wheels or by_ext(".tar.gz")
     if not picked:
         raise UpdateError(t("update.no_wheel", tag=tag or "-", repo=repo_slug()))
     return tag, str(picked[0].get("browser_download_url") or "")
+
+
+def _sh():
+    for name in ("sh", "bash"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def install_with_script(target):
+    """下载仓库根目录的 install.sh 并执行，把 target 交给它装。
+
+    返回它的退出码；拿不到脚本或本机没有 sh 时返回 None，让上层退回直接装。
+    """
+    sh = _sh()
+    if sh is None:
+        return None
+    try:
+        text = _fetch_text(RAW % repo_slug())
+    except Exception:
+        return None
+    try:
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False,
+                                          encoding="utf-8", newline="\n")
+    except OSError:
+        return None
+    try:
+        with tmp:
+            tmp.write(text)
+        print(t("update.script", target=target))
+        return subprocess.run([sh, tmp.name, target], check=False).returncode
+    finally:
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
 
 
 def _has_pip():
@@ -124,15 +182,18 @@ def run_update(argv=None):
         return 0
 
     print(t("update.need", latest=tag or "-"))
-    cmd = install_cmd(url)
-    if cmd is None:
-        print(t("update.no_installer", cmd="pip install --upgrade --force-reinstall " + url))
-        return 1
-    try:
-        code = subprocess.run(cmd, check=False).returncode
-    except OSError as e:
-        print(t("update.fail", code=0, error=e))
-        return 1
+    code = install_with_script(url)
+    if code is None:
+        print(t("update.script_fallback"))
+        cmd = install_cmd(url)
+        if cmd is None:
+            print(t("update.no_installer", cmd="pip install --upgrade --force-reinstall " + url))
+            return 1
+        try:
+            code = subprocess.run(cmd, check=False).returncode
+        except OSError as e:
+            print(t("update.fail", code=0, error=e))
+            return 1
     if code:
         print(t("update.fail", code=code, error=""))
         return 1
