@@ -72,8 +72,9 @@ def cred_path(provider):
 
 
 def _read_json(path):
+    """用 utf-8-sig 打开：手工编辑过的配置文件常带 BOM，别让它把凭据读没了。"""
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8-sig") as f:
             conf = json.load(f)
         return conf if isinstance(conf, dict) else {}
     except (OSError, ValueError):
@@ -264,20 +265,30 @@ def render_report(provider, report, note=""):
 # ---------- 入口 ----------
 
 def main(argv=None):
-    names = list(providers())
+    plats = providers()
+    names = list(plats)
     ap = argparse.ArgumentParser(
         prog="credcheck",
         description="终端查看各平台账号余额：%s" % "、".join(names))
-    ap.add_argument("provider", nargs="?", default="all", choices=names + ["all"],
-                    help="平台名，默认 all（只显示有凭据的平台）")
+    ap.add_argument("provider", nargs="?", default=None, choices=names + ["all"],
+                    help="平台名；省略就拉取所有已经配好凭据的平台")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     ap.add_argument("--reset", action="store_true", help="忘掉已保存的凭据，重新输入")
     args = ap.parse_args(argv)
 
-    targets = names if args.provider == "all" else [args.provider]
+    # 不指定平台：只拉已经有凭据的，一个都没有就打印帮助
+    if args.provider in (None, "all"):
+        targets = [n for n in names if load_credentials(plats[n])]
+        if not targets:
+            ap.print_help()
+            print("\n还没有任何平台的凭据，单独跑一个平台按提示录入，例如：%s deepseek" % ap.prog)
+            return 0
+    else:
+        targets = [args.provider]
+
     results = []
     for name in targets:
-        p = providers()[name]
+        p = plats[name]
 
         if args.reset:
             path = cred_path(p)
