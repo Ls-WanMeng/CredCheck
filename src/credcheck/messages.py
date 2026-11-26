@@ -137,6 +137,145 @@ DEFAULTS = {
             "no_info": "接口没返回 balance_infos（账号可能还没开通）",
         },
     },
+    "kimi": {
+        "title": "Kimi（Moonshot）",
+        "help": "这里要的是 Kimi 开放平台的 API Key（sk- 开头，Bearer 认证）\n"
+                "申请地址：https://platform.moonshot.cn/console/api-keys\n"
+                "国内站 api.moonshot.cn 与国际站 platform.kimi.ai 的 Key 不通用，混用会 401",
+        "summary": "可用余额 {amount}",
+        "field": {
+            "api_key": "API Key（输入时不显示）",
+        },
+        "hints": {
+            "401": "Key 无效，或者国内站/国际站的 Key 用错了。",
+            "exceeded_current_quota_error": "可用余额不够了，充值或用券后再调。",
+        },
+        "label": {
+            "balance": "余额",
+            "voucher": "代金券",
+            "cash": "现金",
+            "status": "状态",
+            "usable": "可用余额 > 0，能调用",
+            "not_usable": "可用余额 <= 0，调用会被拒",
+        },
+    },
+    "siliconflow": {
+        "title": "硅基流动 SiliconFlow",
+        "help": "聚合平台，余额 = 充值余额 + 赠送余额\n"
+                "申请地址：https://cloud.siliconflow.cn/account/ak\n"
+                "国内站 api.siliconflow.cn，国际站 api.siliconflow.com，Key 各自独立",
+        "summary": "总余额 {total}（充值 {charge} / 赠送 {gift}）",
+        "field": {
+            "api_key": "API Key（输入时不显示）",
+        },
+        "hints": {
+            "401": "Key 无效，或站点（.cn / .com）用错了。",
+            "20015": "账号状态异常，去官网看看是否被限制。",
+        },
+        "label": {
+            "balance": "余额",
+            "charge": "充值",
+            "gift": "赠送",
+            "status": "状态",
+            "usable": "有余额，可正常调用",
+            "not_usable": "余额为 0，调用会被拒",
+        },
+    },
+    "stepfun": {
+        "title": "阶跃星辰 StepFun",
+        "help": "查询当前账户可用余额、累计充值和累计赠送\n"
+                "申请地址：https://platform.stepfun.com/interface-key\n"
+                "余额接口：GET https://api.stepfun.com/v1/accounts",
+        "summary": "可用余额 {balance}",
+        "field": {
+            "api_key": "API Key（输入时不显示）",
+        },
+        "hints": {
+            "401": "Key 无效或已作废。",
+        },
+        "label": {
+            "balance": "余额",
+            "type": "类型",
+            "prepaid": "预付费",
+            "postpaid": "后付费",
+            "cash": "累计充值",
+            "voucher": "累计赠送",
+            "status": "状态",
+            "usable": "有余额，可正常调用",
+            "not_usable": "余额为 0，调用会被拒",
+        },
+    },
+    "minimax": {
+        "title": "MiniMax",
+        "help": "按量和套餐是两套接口，用的 Key 也不一样，填了哪个就查哪个（都可不填）\n"
+                "按量余额：GET https://api.minimaxi.com/v1/account/balance（Admin API Key）\n"
+                "套餐余量：GET https://www.minimaxi.com/v1/token_plan/remains（订阅 Key）\n"
+                "申请地址：https://platform.minimaxi.com/user-center/basic-information",
+        "summary_pay": "按量余额 {amount}",
+        "summary_plan": "套餐余量已返回 {count} 项",
+        "summary_fail": "两个接口都没通",
+        "plan_count": "余量 {count} 项",
+        "no_api_key": "没填按量 Key，跳过按量余额",
+        "no_plan_key": "没填订阅 Key，跳过套餐余量",
+        "field": {
+            "api_key": "按量 Admin API Key（可留空）",
+            "plan_key": "订阅 Key（Token Plan，可留空）",
+        },
+        "hints": {
+            "invalid_api_key": "这个接口要 Admin API Key（团队管理员的 Key），普通按量 Key 会被拒。",
+            "1004": "鉴权失败：Key 不对，或者订阅 Key / 按量 Key 混用了。",
+            "401": "鉴权失败：Key 不对，或者订阅 Key / 按量 Key 混用了。",
+        },
+        "label": {
+            "pay": "按量",
+            "plan": "套餐",
+        },
+    },
+    "openrouter": {
+        "title": "OpenRouter",
+        "help": "要 Management API Key（不是普通的 sk-or-... 调用 Key）\n"
+                "申请地址：https://openrouter.ai/settings/keys\n"
+                "余额 = total_credits - total_usage，美元计价",
+        "summary": "余额 {balance}（已购 {credits} / 已用 {usage}）",
+        "field": {
+            "api_key": "Management API Key（输入时不显示）",
+        },
+        "hints": {
+            "401": "Key 无效，或者不是 Management Key。",
+            "403": "这个 Key 拿不到 credits，换成 Management Key 再试。",
+        },
+        "label": {
+            "balance": "余额",
+            "credits": "已购",
+            "usage": "已用",
+            "status": "状态",
+            "usable": "还有额度，能调用",
+            "not_usable": "额度用完了，调用会被拒",
+        },
+    },
+    "novita": {
+        "title": "Novita AI",
+        "help": "接口返回值单位是万分之一美元，这里已经换算成美元显示\n"
+                "申请地址：https://novita.ai/settings/key-management\n"
+                "余额接口：GET https://api.novita.ai/openapi/v1/billing/balance/detail",
+        "summary": "余额 {amount}",
+        "field": {
+            "api_key": "API Key（输入时不显示）",
+        },
+        "hints": {
+            "401": "Key 无效或已删除。",
+        },
+        "label": {
+            "balance": "余额",
+            "cash": "现金",
+            "credit": "授信",
+            "pending": "待扣",
+            "invoice": "欠费",
+            "status": "状态",
+            "usable": "有额度，能调用",
+            "not_usable": "额度为 0，调用会被拒",
+        },
+    },
 }
 
 _cache = None

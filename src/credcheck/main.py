@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """credcheck 主程序：命令行入口、凭据存取、终端渲染框架。
 
-平台模块（qwen.py / deepseek.py）只负责自己的接口，向这里暴露约定好的几个名字：
+平台模块（qwen.py / deepseek.py 等）只负责自己的接口，向这里暴露约定好的几个名字：
 
     SLUG         平台短名，同时是 accounts.yaml / messages.yaml 里的配置节点名
     FIELDS       凭据字段清单，元素形如
                  {"key": "ak", "label_key": "qwen.field.ak", "secret": True, "optional": False}
-                 secret 表示输入时不回显，optional 表示缺了也能用
+                 secret 表示输入时不回显，optional 表示缺了也能用，
+                 ask 配合 optional 用：可选但仍要在向导里问一句（回车跳过）
     fetch(vals)  取数，返回报告 dict；关键项失败要抛 ApiError
     summary(rep) 一句话结论，向导验证通过时打印
     render(rep)  把报告转成终端文本行（标题行和分隔线由本模块加）
@@ -20,7 +21,11 @@ import argparse
 import getpass
 import json
 import os
+import ssl
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime
 
 from . import yamlconf
@@ -65,10 +70,46 @@ class ApiError(Exception):
 
 # ---------- 平台 ----------
 
+def get_json(url, api_key, params=None, timeout=20):
+    """带 Bearer 的 GET，返回解析后的 JSON；任何失败都转成 ApiError，别打断别的平台。"""
+    if params:
+        url = url + "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={
+        "Authorization": "Bearer " + api_key,
+        "Accept": "application/json",
+    }, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout,
+                                    context=ssl.create_default_context()) as resp:
+            raw = resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        raise ApiError(e.read().decode("utf-8", "replace"), e.code) from None
+    except urllib.error.URLError as e:
+        raise ApiError(json.dumps({"Code": "NetworkError",
+                                   "Message": "连不上 %s：%s" % (url, e.reason)},
+                                  ensure_ascii=False), 0) from None
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise ApiError(json.dumps({"Code": "Unparseable",
+                                   "Message": str(raw)[:200]},
+                                  ensure_ascii=False), 0) from None
+
+
 def providers():
     """延迟导入：平台模块反过来 from .main import，这时本模块已经装配好了。"""
-    from . import deepseek, qwen
-    return {"qwen": qwen, "deepseek": deepseek}
+    from . import (deepseek, kimi, minimax, novita, openrouter, qwen,
+                   siliconflow, stepfun)
+    return {
+        "qwen": qwen,
+        "deepseek": deepseek,
+        "kimi": kimi,
+        "siliconflow": siliconflow,
+        "stepfun": stepfun,
+        "minimax": minimax,
+        "openrouter": openrouter,
+        "novita": novita,
+    }
 
 
 def title_of(provider):
@@ -204,10 +245,15 @@ def _indent(text):
 
 
 def _ask_fields(provider, existing=None):
-    """逐个字段问一遍；回车沿用旧值。必填项为空返回 None 让上层重来。"""
+    """逐个字段问一遍；回车沿用旧值。必填项为空返回 None 让上层重来。
+
+    可选字段默认不问（旧配置里有就带上）；带 "ask": True 的可选字段仍然问，
+    直接回车跳过，适合 MiniMax 那种「填了才查第二个接口」的参数。
+    """
     vals = {}
     for f in provider.FIELDS:
-        if f.get("optional"):
+        optional = f.get("optional")
+        if optional and not f.get("ask"):
             continue
         key, label = f["key"], t(f["label_key"])
         saved = (existing or {}).get(key) or ""
@@ -222,13 +268,15 @@ def _ask_fields(provider, existing=None):
                              + t(provider.SLUG + ".help")) from None
         raw = raw or saved
         if not raw:
+            if optional:
+                continue
             print("  " + t("wizard.empty", label=label) + "\n")
             return None
         vals[key] = raw
 
-    # 可选字段不问，旧配置文件里有就带上
+    # 没问到的可选字段，旧配置文件里有就带上
     for f in provider.FIELDS:
-        if f.get("optional"):
+        if f.get("optional") and f["key"] not in vals:
             value = (existing or {}).get(f["key"])
             if value:
                 vals[f["key"]] = value
@@ -316,6 +364,13 @@ def bar(fraction, width=10):
     fraction = max(0.0, min(1.0, fraction))
     n = int(round(fraction * width))
     return "█" * n + "░" * (width - n)
+
+
+def pad(text, width=9):
+    """按终端列宽补空格：中文占两列，标签列才对得齐。"""
+    text = str(text)
+    used = sum(2 if ord(c) > 0x2E7F else 1 for c in text)
+    return text + " " * max(width - used, 1)
 
 
 def render_report(provider, report, note=""):

@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
-"""DeepSeek 账号余额查询：官方 GET /user/balance（Bearer 认证）。
-
-DeepSeek 只有余额这一个公开额度接口，没有账单/卡券，所以报告结构比千问简单。
-"""
-import json
-import ssl
-import urllib.error
-import urllib.request
-
-from .main import RULE, ApiError, money
+"""DeepSeek 账号余额：GET /user/balance（Bearer）。返回余额、赠金、充值三项。"""
+from .main import RULE, ApiError, get_json, money
 from .messages import get as t
 
 SLUG = "deepseek"
@@ -19,34 +11,10 @@ FIELDS = [
 URL = "https://api.deepseek.com/user/balance"
 
 
-# ---------- 请求 ----------
-
-def call(api_key, timeout=20):
-    """查余额，返回解析后的 JSON；失败抛 ApiError。"""
-    req = urllib.request.Request(
-        URL,
-        headers={"Authorization": "Bearer " + api_key, "Accept": "application/json"},
-        method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout,
-                                    context=ssl.create_default_context()) as resp:
-            raw = resp.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        raise ApiError(e.read().decode("utf-8", "replace"), e.code) from None
-    except urllib.error.URLError as e:
-        raise SystemExit("网络不通：%s" % e.reason) from None
-    try:
-        return json.loads(raw)
-    except ValueError:
-        raise ApiError(raw, 0) from None
-
-
-# ---------- 取数 ----------
-
 def fetch(values):
-    d = call(values["api_key"])
+    d = get_json(URL, values["api_key"])
     if not isinstance(d, dict):
-        raise ApiError(json.dumps(d, ensure_ascii=False), 0)
+        raise ApiError(str(d), 0)
 
     rows = []
     for it in d.get("balance_infos") or []:
@@ -68,8 +36,6 @@ def summary(rep):
              granted=money(first.get("赠金"), cur),
              topped=money(first.get("充值"), cur))
 
-
-# ---------- 渲染 ----------
 
 def _l(key):
     return t("deepseek.label." + key)
