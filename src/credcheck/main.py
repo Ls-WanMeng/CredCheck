@@ -883,6 +883,9 @@ def main(argv=None):
         return run_config(argv[1:])
     if argv and argv[0] == "start":
         return run_start()
+    if argv and argv[0] == "update":
+        from .update import run_update
+        return run_update(argv[1:])
     # 旧写法直接说清楚挪到哪了，表里别再混用
     for arg in argv:
         if arg in ("--import", "--export"):
