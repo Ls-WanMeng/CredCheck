@@ -26,11 +26,23 @@ DEFAULTS = {
         "json": "输出 JSON",
         "reset": "忘掉已保存的凭据，重新输入",
         "all": "加载所有已经配好凭据的平台（默认只查上次查过的）",
+        "all_moved": "all 不再当平台名用了：想挑平台跑 credcheck start，想全查加 -a。",
+        "start_heading": "快捷入口",
+        "start_help": "credcheck start",
         "config_heading": "配置选项",
         "config_help": "credcheck config --import 文件\n"
                        "credcheck config --export 文件夹\n"
                        "credcheck config --edit",
         "none_configured": "还没有任何平台的凭据，单独跑一个平台按提示录入，例如：{prog} deepseek",
+    },
+    "start": {
+        "intro": "选择要查的平台（支持多选）：",
+        "hint": "空格 选中/取消   ↑↓ 移动   回车 开始查   q 退出",
+        "imported": "已导入",
+        "not_imported": "未导入",
+        "none_selected": "一个都没选，这次不查了。",
+        "prompt": "输入要查的序号（空格分隔，直接回车取消）：",
+        "bad_input": "序号不对：{input}",
     },
     "config": {
         "description": "管理 accounts.yaml：导入、导出，或者直接改",

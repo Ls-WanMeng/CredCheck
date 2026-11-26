@@ -509,22 +509,177 @@ def render_report(provider, report, note=""):
     print("\n".join(lines))
 
 
+# ---------- start：可多选的平台清单 ----------
+
+def disp_width(text):
+    """终端显示宽度：中文/全角算两列。"""
+    return sum(2 if ord(c) > 0x2E7F else 1 for c in str(text))
+
+
+def start_rows(plats, names, configured, picked=None):
+    """把清单拼成行：`[o]1 qwen 千问平台......... 已导入`，点线补到同一列。"""
+    head = []
+    for index, name in enumerate(names, 1):
+        box = "[o]" if picked and name in picked else "[ ]"
+        head.append("%s%d %s %s " % (box, index, name, title_of(plats[name])))
+    column = max(disp_width(item) for item in head) + 2
+
+    rows = []
+    for name, item in zip(names, head):
+        dots = "." * max(column - disp_width(item), 2)
+        status = t("start.imported") if name in configured else t("start.not_imported")
+        rows.append("%s%s %s" % (item, dots, status))
+    return rows
+
+
+def _ansi_on():
+    """Windows 控制台开一下 VT 转义，光标才能上移重画。"""
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        handle = ctypes.windll.kernel32.GetStdHandle(-11)
+        return bool(ctypes.windll.kernel32.SetConsoleMode(handle, 7))
+    except Exception:
+        return False
+
+
+def _read_key():
+    """读一个按键（Windows 用 msvcrt）；返回 up/down/space/enter/quit/other。"""
+    try:
+        import msvcrt
+    except ImportError:
+        return None
+    key = msvcrt.getch()
+    if key in (b"\x00", b"\xe0"):
+        return {b"H": "up", b"P": "down"}.get(msvcrt.getch(), "other")
+    if key in (b"\r", b"\n"):
+        return "enter"
+    if key == b" ":
+        return "space"
+    if key in (b"q", b"Q", b"\x1b"):
+        return "quit"
+    if key == b"k":
+        return "up"
+    if key == b"j":
+        return "down"
+    return "other"
+
+
+def _repaint(lines, previous):
+    """把上一次画的几行擦掉重画：光标上移、逐行清空。"""
+    if previous:
+        sys.stdout.write("\x1b[%dA" % previous)
+    for line in lines:
+        sys.stdout.write("\x1b[2K" + line + "\n")
+    sys.stdout.flush()
+
+
+def _pick_by_text(plats, names, configured):
+    """没有键盘可用时的退路：打印清单，按序号输入。"""
+    rows = start_rows(plats, names, configured, picked=None)
+    print("  " + t("start.intro"))
+    for row in rows:
+        print("  " + row)
+    try:
+        raw = input("\n  " + t("start.prompt")).strip()
+    except EOFError:
+        return []
+    if not raw:
+        return []
+    picked = []
+    for part in raw.replace(",", " ").split():
+        if not part.isdigit() or not 1 <= int(part) <= len(names):
+            print("  " + t("start.bad_input", input=part))
+            return []
+        picked.append(names[int(part) - 1])
+    return picked
+
+
+def start_selector():
+    """交互多选：空格选中/取消，↑↓ 移动，回车开始查，q 退出。返回选中的平台名。"""
+    plats = providers()
+    names = list(plats)
+    configured = [n for n in names if load_credentials(plats[n])]
+
+    if not sys.stdin.isatty() or not _ansi_on():
+        return _pick_by_text(plats, names, configured)
+
+    picked, cursor, drawn = [], 0, 0
+    while True:
+        body = start_rows(plats, names, configured, picked)
+        lines = ["", "  " + t("start.intro"), ""]
+        for index, row in enumerate(body):
+            if index == cursor:
+                row = "\x1b[7m" + row + "\x1b[0m"
+            lines.append("  " + row)
+        lines.append("")
+        lines.append("  " + t("start.hint"))
+
+        if drawn:
+            _repaint(lines, drawn)
+        else:
+            for line in lines:
+                sys.stdout.write(line + "\n")
+            sys.stdout.flush()
+        drawn = len(lines)
+
+        key = _read_key()
+        if key is None:
+            return _pick_by_text(plats, names, configured)
+        if key == "quit":
+            print()
+            return []
+        if key == "up":
+            cursor = (cursor - 1) % len(names)
+        elif key == "down":
+            cursor = (cursor + 1) % len(names)
+        elif key == "space":
+            name = names[cursor]
+            if name in picked:
+                picked.remove(name)
+            else:
+                picked.append(name)
+        elif key == "enter":
+            print()
+            return [n for n in names if n in picked]
+
+
+def run_start():
+    picked = start_selector()
+    if not picked:
+        print(t("start.none_selected"))
+        return 0
+    return run_queries(picked, providers())
+
+
 # ---------- 入口 ----------
 
 def config_help_text():
-    """帮助末尾的「配置选项」：标题一行，命令逐条缩进列在下面。"""
-    lines = [t("cli.config_heading")]
-    for item in t("cli.config_help").splitlines():
-        if item.strip():
-            lines.append("  " + item.strip())
-    return "\n".join(lines)
+    """帮助末尾：快捷入口、配置选项，各一行标题，命令逐条缩进列在下面。"""
+    out = []
+    for heading, body in (("cli.start_heading", "cli.start_help"),
+                          ("cli.config_heading", "cli.config_help")):
+        if out:
+            out.append("")
+        out.append(t(heading))
+        for item in t(body).splitlines():
+            if item.strip():
+                out.append("  " + item.strip())
+    return "\n".join(out)
 
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    # 先认子命令：config 只动配置文件，不查接口
+    # 先认子命令：config 只动配置文件，start 走交互清单，都不查接口以外的东西
     if argv and argv[0] == "config":
         return run_config(argv[1:])
+    if argv and argv[0] == "start":
+        return run_start()
+    # all 不再当平台名用，说清楚换成什么
+    if argv and argv[0] == "all":
+        print(t("cli.all_moved"))
+        return 2
     # 旧写法直接说清楚挪到哪了，表里别再混用
     for arg in argv:
         if arg in ("--import", "--export"):
@@ -537,7 +692,7 @@ def main(argv=None):
                                  description=t("cli.description", names="、".join(names)),
                                  epilog=config_help_text(),
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("provider", nargs="?", default=None, choices=names + ["all"],
+    ap.add_argument("provider", nargs="?", default=None, choices=names,
                     help=t("cli.provider"))
     ap.add_argument("--json", action="store_true", help=t("cli.json"))
     ap.add_argument("--reset", action="store_true", help=t("cli.reset"))
@@ -545,10 +700,9 @@ def main(argv=None):
                     help=t("cli.all"))
     args = ap.parse_args(argv)
 
-    # 不指定平台：只拉已经有凭据的，一个都没有就打印帮助
     configured = [n for n in names if load_credentials(plats[n])]
-    if args.provider == "all" or args.all_platforms:
-        # -a / --all / all：所有已经配好凭据的
+    if args.all_platforms:
+        # -a / --all：所有已经配好凭据的
         targets = configured
     elif args.provider:
         targets = [args.provider]
@@ -562,11 +716,16 @@ def main(argv=None):
         print("\n" + t("cli.none_configured", prog=ap.prog))
         return 0
 
+    return run_queries(targets, plats, as_json=args.json, reset=args.reset)
+
+
+def run_queries(targets, plats, as_json=False, reset=False):
+    """按顺序查这些平台，打印结果，顺手记下"上次查过的"。"""
     results = []
     for name in targets:
         p = plats[name]
 
-        if args.reset and drop_credentials(p):
+        if reset and drop_credentials(p):
             print(t("common.cleared", path=ACCOUNTS_FILE))
 
         creds = load_credentials(p)
@@ -589,7 +748,7 @@ def main(argv=None):
                     report["提示"] = hint
         results.append((p, report, creds.get("note") or ""))
 
-    if args.json:
+    if as_json:
         if len(results) == 1:
             p, report, note = results[0]
             payload = {"备注": note, **report} if note else dict(report)
