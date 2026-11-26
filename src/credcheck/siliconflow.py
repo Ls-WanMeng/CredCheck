@@ -6,6 +6,7 @@ from .main import RULE, ApiError, as_float, get_json, money, pad
 from .messages import get as t
 
 SLUG = "siliconflow"
+SITE = "https://cloud.siliconflow.cn"
 FIELDS = [
     {"key": "api_key", "label_key": "siliconflow.field.api_key", "secret": True},
 ]

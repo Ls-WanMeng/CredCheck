@@ -12,6 +12,7 @@ from .main import RULE, ApiError, get_json, money, pad
 from .messages import get as t
 
 SLUG = "minimax"
+SITE = "https://platform.minimaxi.com"
 FIELDS = [
     {"key": "api_key", "label_key": "minimax.field.api_key", "secret": True,
      "optional": True, "ask": True},

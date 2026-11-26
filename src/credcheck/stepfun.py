@@ -6,6 +6,7 @@ from .main import RULE, ApiError, as_float, get_json, money, pad
 from .messages import get as t
 
 SLUG = "stepfun"
+SITE = "https://platform.stepfun.com"
 FIELDS = [
     {"key": "api_key", "label_key": "stepfun.field.api_key", "secret": True},
 ]

@@ -6,6 +6,7 @@ from .main import RULE, ApiError, as_float, get_json, money, pad
 from .messages import get as t
 
 SLUG = "novita"
+SITE = "https://novita.ai"
 FIELDS = [
     {"key": "api_key", "label_key": "novita.field.api_key", "secret": True},
 ]
