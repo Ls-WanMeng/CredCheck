@@ -38,7 +38,7 @@
 Release 里放的是编译好的 wheel，一条命令装：
 
 ```bash
-pip install https://github.com/USER/credcheck/releases/latest/download/credcheck-0.1.0-py3-none-any.whl
+pip install https://github.com/Ls-WanMeng/CredCheck/releases/latest/download/credcheck-0.1.0-py3-none-any.whl
 ```
 
 Linux / macOS / Termux 上把 `pip` 换成 `pip3`，其余不变。装完能跑出帮助就算成功：
@@ -50,11 +50,11 @@ credcheck --help
 推荐用工具链把它关进独立环境里（下面两种任选，效果一样）：
 
 ```bash
-uv tool install https://github.com/USER/credcheck/releases/latest/download/credcheck-0.1.0-py3-none-any.whl
-pipx install https://github.com/USER/credcheck/releases/latest/download/credcheck-0.1.0-py3-none-any.whl
+uv tool install https://github.com/Ls-WanMeng/CredCheck/releases/latest/download/credcheck-0.1.0-py3-none-any.whl
+pipx install https://github.com/Ls-WanMeng/CredCheck/releases/latest/download/credcheck-0.1.0-py3-none-any.whl
 ```
 
-> 链接里的 `USER` 换成仓库所属的 GitHub 用户名；版本号改了，文件名里的 `0.1.0` 也要跟着改。
+> 链接里的版本号（`0.1.0`）要和 Release 里实际的文件名逐字一致，发新版时记得同步。
 
 之所以推荐独立环境：配置是写在包目录里的（见下面「配置文件」），用系统全局 pip 装到只读目录时，运行时会写不进去。要么用上面的 `uv tool` / `pipx`，要么 `pip install --user`，别用 sudo。
 
