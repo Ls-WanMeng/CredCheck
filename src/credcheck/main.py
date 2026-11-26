@@ -135,6 +135,69 @@ def mask(token):
     return "****" if len(token) < 9 else "%s****%s" % (token[:4], token[-4:])
 
 
+def import_accounts(path):
+    """--import：读一个 yaml，逐平台校验后合并进 accounts.yaml（别的平台保持原样）。"""
+    plats = providers()
+    if not os.path.exists(path):
+        print(t("account_io.import_missing", path=path))
+        return 1
+    incoming = yamlconf.read(path)
+    if not incoming:
+        print(t("account_io.import_empty"))
+        return 1
+
+    data = yamlconf.read(ACCOUNTS_FILE)
+    imported = []
+    for name, section in incoming.items():
+        provider = plats.get(name)
+        if provider is None:
+            print("  " + t("account_io.import_skip", platform=name,
+                           reason=t("account_io.skip_unknown")))
+            continue
+        if not isinstance(section, dict):
+            print("  " + t("account_io.import_skip", platform=name,
+                           reason=t("account_io.skip_shape")))
+            continue
+        missing = [f["key"] for f in provider.FIELDS
+                   if not f.get("optional") and not str(section.get(f["key"]) or "").strip()]
+        if missing:
+            print("  " + t("account_io.import_skip", platform=name,
+                           reason=t("account_io.skip_fields", fields="、".join(missing))))
+            continue
+        keep = {f["key"]: str(section[f["key"]]).strip() for f in provider.FIELDS
+                if str(section.get(f["key"]) or "").strip()}
+        if "note" in section:
+            keep["note"] = str(section.get("note") or "")
+        data[name] = keep
+        imported.append(name)
+
+    if not imported:
+        print(t("account_io.import_empty"))
+        return 1
+    yamlconf.write(ACCOUNTS_FILE, data, mode=0o600, header=ACCOUNTS_HEADER)
+    print(t("account_io.import_ok", count=len(imported), platforms="、".join(imported)))
+    return 0
+
+
+def export_accounts(folder):
+    """--export：把 accounts.yaml 原样拷到目标文件夹，已存在就不覆盖。"""
+    data = yamlconf.read(ACCOUNTS_FILE)
+    if not data:
+        print(t("account_io.export_empty"))
+        return 1
+    path = os.path.join(folder, os.path.basename(ACCOUNTS_FILE))
+    if os.path.exists(path):
+        print(t("account_io.export_exists", path=path))
+        return 1
+    try:
+        yamlconf.write(path, data, mode=0o600, header=ACCOUNTS_HEADER)
+    except OSError as e:
+        print(t("account_io.export_fail", path=path, error=e))
+        return 1
+    print(t("account_io.export_ok", path=path))
+    return 0
+
+
 def _indent(text):
     for line in str(text).splitlines():
         print("  " + line if line else "")
@@ -284,7 +347,20 @@ def main(argv=None):
                     help=t("cli.provider"))
     ap.add_argument("--json", action="store_true", help=t("cli.json"))
     ap.add_argument("--reset", action="store_true", help=t("cli.reset"))
+    ap.add_argument("--import", dest="import_file", metavar="文件",
+                    help=t("cli.import"))
+    ap.add_argument("--export", dest="export_dir", metavar="文件夹",
+                    help=t("cli.export"))
     args = ap.parse_args(argv)
+
+    # 导入/导出只动文件，不查接口
+    if args.import_file or args.export_dir:
+        code = 0
+        if args.import_file:
+            code = import_accounts(args.import_file) or code
+        if args.export_dir:
+            code = export_accounts(args.export_dir) or code
+        return code
 
     # 不指定平台：只拉已经有凭据的，一个都没有就打印帮助
     if args.provider in (None, "all"):
