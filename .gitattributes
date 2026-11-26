@@ -1,0 +1,2 @@
+# 安装脚本必须是 LF，CRLF 会让 curl | sh 跑不起来
+*.sh text eol=lf

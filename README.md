@@ -33,40 +33,36 @@
 
 ## 安装
 
-要求：Python ≥ 3.13（就这一条），pip 或 uv 任意一个。
+要求：Python ≥ 3.13，外加 curl；别的都交给脚本。
 
-Release 里放的是编译好的 wheel，一条命令装：
+Linux / macOS / Termux，以及 Windows 的 Git Bash，一条命令：
 
-```bash
-pip install https://github.com/Ls-WanMeng/CredCheck/releases/latest/download/credcheck-0.1.0-py3-none-any.whl
+```sh
+curl -LsSf https://raw.githubusercontent.com/Ls-WanMeng/CredCheck/main/install.sh | sh
 ```
 
-Linux / macOS / Termux 上把 `pip` 换成 `pip3`，其余不变。装完能跑出帮助就算成功：
+`install.sh` 就在仓库根目录，它自己去 GitHub Release 里挑安装包：**优先 `.whl`，没有 wheel 才退回 `.tar.gz`**。装的时候按 `uv tool` → `pipx` → `pip --user` 的顺序挑第一个能用的，全程不用 sudo——配置写在包目录里，装进只读的系统目录会写不进去。
+
+已经 clone 过就直接 `sh install.sh`；想装指定的包，`sh install.sh <路径或链接>` 也可以（这时不去查 Release）。
+
+Windows PowerShell 里没有 `sh`，两条路：用 Git Bash 跑上面那条；或者自己下 Release 里的 `.whl`，然后 `pip install credcheck-0.1.0-py3-none-any.whl`。
+
+装完验证一下：
 
 ```bash
 credcheck --help
 ```
 
-推荐用工具链把它关进独立环境里（下面两种任选，效果一样）：
-
-```bash
-uv tool install https://github.com/Ls-WanMeng/CredCheck/releases/latest/download/credcheck-0.1.0-py3-none-any.whl
-pipx install https://github.com/Ls-WanMeng/CredCheck/releases/latest/download/credcheck-0.1.0-py3-none-any.whl
-```
-
-> 链接里的版本号（`0.1.0`）要和 Release 里实际的文件名逐字一致，发新版时记得同步。
-
-之所以推荐独立环境：配置是写在包目录里的（见下面「配置文件」），用系统全局 pip 装到只读目录时，运行时会写不进去。要么用上面的 `uv tool` / `pipx`，要么 `pip install --user`，别用 sudo。
-
 升级、卸载：
 
 ```bash
-credcheck update               # 查 Release 最新版，有新版就地重装（推荐）
-pip uninstall credcheck        # 卸载
-uv tool uninstall credcheck    # 用 uv tool 装的用这条卸
+credcheck update                # 查最新版，有就重装（内部跑的就是 install.sh）
+curl -LsSf https://raw.githubusercontent.com/Ls-WanMeng/CredCheck/main/install.sh | sh   # 也可以直接重跑安装脚本
+pip uninstall credcheck         # 卸载
+uv tool uninstall credcheck     # 用 uv tool 装的用这条卸
 ```
 
-`credcheck update` 走 GitHub Releases API 找最新的 wheel，比版本号决定装不装，当前环境没 pip 时会自动改走 `uv pip`。仓库地址写在 `src/credcheck/update.py` 顶上的 `REPO` 常量里，填 `owner/repo` 或者直接粘 GitHub 链接都行；没填时它只提示一句「还没填仓库地址」，不影响查余额。
+`credcheck update` 会下载仓库根目录的 `install.sh` 并执行，把最新的安装包交给它；本机没有 `sh`（比如原生 PowerShell）或者脚本取不到时，退回 `pip` / `uv pip` 直接装。仓库地址写在 `src/credcheck/update.py` 顶上的 `REPO` 常量里，没填时它只提示一句「还没填仓库地址」，不影响查余额。
 
 ## 怎么用
 
@@ -118,9 +114,12 @@ pip install dist/credcheck-0.1.0-py3-none-any.whl
 
 ## 发 Release
 
-把 `dist/credcheck-0.1.0-py3-none-any.whl` 传到 GitHub Release 即可，资产名保持原样别改。上面的安装命令走的是 `releases/latest/download/<文件名>`，所以它认的就是「最新一版里叫这个名字的那个文件」——版本一升，命令里的文件名也得跟着换。
+`uv build` 出来的两个都传上去：`credcheck-0.1.0-py3-none-any.whl` 和 `credcheck-0.1.0.tar.gz`。**优先 wheel**，脚本装的就是它；`.tar.gz` 是源码包，只在没有 wheel 时才拿去现场构建。资产名不用背，`install.sh` 和 `credcheck update` 都按扩展名从 API 里挑，多传几个别的附件也不影响。
 
-`credcheck update` 走的是 GitHub API 找最新 Release 里的 `.whl`，不挑资产名，只要求那条直链和实际文件名对得上。发版前顺手确认 `src/credcheck/update.py` 里的 `REPO` 和仓库实际地址一致。
+顺带两件事：
+
+- 仓库根目录的 `install.sh` 必须在，一键安装和 `credcheck update` 都靠它；它得是 LF 换行，在 Windows 上改别存成 CRLF
+- 发版前确认 `src/credcheck/update.py` 里的 `REPO` 和仓库实际地址一致
 
 ## 配置文件
 
