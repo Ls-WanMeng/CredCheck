@@ -87,7 +87,7 @@ def dump(node, indent=0):
             lines.append("%s%s: %s" % (pad, key, "true" if value else "false"))
         else:
             lines.append("%s%s: %s" % (pad, key, _quote(value)))
-    return "\n".join(lines) if lines else "{}"
+    return "\n".join(lines)
 
 
 def read(path):
