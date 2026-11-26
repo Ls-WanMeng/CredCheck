@@ -9,27 +9,12 @@ import urllib.error
 import urllib.request
 
 from .main import RULE, ApiError, money
+from .messages import get as t
 
-TITLE = "DeepSeek"
-CRED_FILE = "deepseek_api_key.json"
+SLUG = "deepseek"
 FIELDS = [
-    {"key": "api_key", "label": "API Key（输入时不显示）",
-     "env": "DEEPSEEK_API_KEY", "secret": True},
+    {"key": "api_key", "label_key": "deepseek.field.api_key", "secret": True},
 ]
-HELP = """这里要的是 DeepSeek 开放平台的 API Key（sk- 开头，不是千问那个 AccessKey）
-申请地址：https://platform.deepseek.com/api_keys
-余额接口：GET https://api.deepseek.com/user/balance"""
-
-HINTS = {
-    "authentication_error": "API Key 无效或已删除：到 platform.deepseek.com 重新建一个。",
-    "401": "API Key 无效或已删除：到 platform.deepseek.com 重新建一个。",
-    "insufficient_balance": "余额不足，接口被拒。",
-    "402": "余额不足，接口被拒。",
-    "invalid_parameters": "请求参数不对，可能是 Key 里混进了空格或换行。",
-    "rate_limit": "请求太频繁，稍等一会儿再试。",
-    "429": "请求太频繁，稍等一会儿再试。",
-    "server_error": "DeepSeek 服务端出错，过会儿再试。",
-}
 
 URL = "https://api.deepseek.com/user/balance"
 
@@ -78,26 +63,30 @@ def summary(rep):
     rows = rep.get("余额") or [{}]
     first = rows[0]
     cur = first.get("币种") or ""
-    return "余额 %s（赠金 %s / 充值 %s）" % (
-        money(first.get("总余额"), cur),
-        money(first.get("赠金"), cur),
-        money(first.get("充值"), cur))
+    return t("deepseek.summary",
+             total=money(first.get("总余额"), cur),
+             granted=money(first.get("赠金"), cur),
+             topped=money(first.get("充值"), cur))
 
 
 # ---------- 渲染 ----------
+
+def _l(key):
+    return t("deepseek.label." + key)
+
 
 def render(rep):
     lines = []
     rows = rep.get("余额") or []
     if not rows:
-        lines.append("  余额    接口没返回 balance_infos（账号可能还没开通）")
+        lines.append("  %s    %s" % (_l("balance"), _l("no_info")))
     for b in rows:
         cur = b["币种"]
-        lines.append("  余额   %s" % money(b["总余额"], cur))
-        lines.append("   赠金   %s" % money(b["赠金"], cur))
-        lines.append("   充值   %s" % money(b["充值"], cur))
+        lines.append("  %s   %s" % (_l("balance"), money(b["总余额"], cur)))
+        lines.append("   %s   %s" % (_l("granted"), money(b["赠金"], cur)))
+        lines.append("   %s   %s" % (_l("topped"), money(b["充值"], cur)))
 
     lines.append(RULE)
-    lines.append("  状态   %s" % ("有余额，可正常调用"
-                                if rep.get("可用") else "余额为 0，调用会被拒"))
+    lines.append("  %s   %s" % (_l("status"),
+                               _l("usable") if rep.get("可用") else _l("not_usable")))
     return lines
