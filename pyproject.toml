@@ -15,7 +15,11 @@ credcheck = "credcheck:main"
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
+
+# 打包时一律不带本地配置：凭据、文案、上次查询记录都是运行时生成的，
+# 装到别的机器上首次运行会自己重建。见 yamlconf.write 里的 makedirs。
 [tool.uv.build-backend]
 source-exclude = [
-"**/accounts.yaml"
+    "**/CredCheck-config/**",
+    "**/accounts.yaml",
 ]
