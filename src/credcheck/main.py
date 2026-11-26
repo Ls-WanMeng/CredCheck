@@ -511,6 +511,15 @@ def render_report(provider, report, note=""):
 
 # ---------- 入口 ----------
 
+def config_help_text():
+    """帮助末尾的「配置选项」：标题一行，命令逐条缩进列在下面。"""
+    lines = [t("cli.config_heading")]
+    for item in t("cli.config_help").splitlines():
+        if item.strip():
+            lines.append("  " + item.strip())
+    return "\n".join(lines)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # 先认子命令：config 只动配置文件，不查接口
@@ -525,7 +534,9 @@ def main(argv=None):
     plats = providers()
     names = list(plats)
     ap = argparse.ArgumentParser(prog="credcheck",
-                                 description=t("cli.description", names="、".join(names)))
+                                 description=t("cli.description", names="、".join(names)),
+                                 epilog=config_help_text(),
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("provider", nargs="?", default=None, choices=names + ["all"],
                     help=t("cli.provider"))
     ap.add_argument("--json", action="store_true", help=t("cli.json"))
