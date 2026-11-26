@@ -84,7 +84,9 @@ def call(action, version, params, ak, sk, sts_token=None, timeout=20):
         raw = e.read().decode("utf-8", "replace")
         raise ApiError(raw, e.code) from None
     except urllib.error.URLError as e:
-        raise SystemExit("网络不通：%s" % e.reason) from None
+        raise ApiError(json.dumps({"Code": "NetworkError",
+                                   "Message": "连不上 %s：%s" % (HOST, e.reason)},
+                                  ensure_ascii=False), 0) from None
     return json.loads(raw)
 
 
