@@ -7,6 +7,8 @@
 #
 # 装法按顺序挑：uv tool > pipx > pip（--user，不用 sudo）。
 # 配置写在包目录里，所以要装进自己能写的环境，别用系统全局 pip。
+# 解释器推荐 3.13 及以上，实测 3.12 跑得动；版本不匹配时问一句要不要继续。
+# 装完直接启动 credcheck；被 `credcheck update` 调用时（CREDCHECK_UPDATE=1）不提问也不启动。
 set -eu
 
 REPO="Ls-WanMeng/CredCheck"
@@ -39,7 +41,40 @@ if [ -z "$target" ]; then
     fi
 fi
 
-# 2. 装：uv tool > pipx > pip
+# 2. 解释器版本：推荐 ≥3.13；3.12 实测可用；再低就强装（忽略 requires-python）
+force=""
+py=""
+for candidate in python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+        py=$candidate
+        break
+    fi
+done
+if [ -n "$py" ]; then
+    ver=$("$py" -c 'import sys; print(sys.version_info[0] * 100 + sys.version_info[1])' 2>/dev/null || echo 0)
+    if [ "$ver" -lt 313 ]; then
+        say "注意：$("$py" -V 2>&1) 低于推荐的 Python 3.13（实测 3.12 能正常用）。"
+        if [ "$ver" -lt 312 ]; then
+            force=--ignore-requires-python
+            say "也低于最低支持的 3.12，装的时候会跳过版本限制，能不能跑起来自己看着办。"
+        fi
+        if [ -n "${CREDCHECK_UPDATE:-}" ]; then
+            :   # credcheck update 自己调过来的，不再打扰
+        elif [ -t 0 ]; then
+            printf '版本不匹配，继续安装？[y/N] ' >&2
+            ans=n
+            read -r ans || true
+            case $ans in
+                [yY] | [yY][eE][sS]) ;;
+                *) die "已中止：装个 Python 3.13 再跑。" ;;
+            esac
+        else
+            say "非交互执行（管子里没有键盘），默认继续。"
+        fi
+    fi
+fi
+
+# 3. 装：uv tool > pipx > pip
 if command -v uv >/dev/null 2>&1; then
     say "用 uv tool 安装…"
     uv tool install --force "$target"
@@ -47,21 +82,24 @@ elif command -v pipx >/dev/null 2>&1; then
     say "用 pipx 安装…"
     pipx install --force "$target"
 else
-    py=""
-    for candidate in python3 python; do
-        if command -v "$candidate" >/dev/null 2>&1; then
-            py=$candidate
-            break
-        fi
-    done
     [ -n "$py" ] || die "没找到 python，先装 Python 3.13 及以上。"
     say "用 ${py} -m pip 安装…"
     if [ -n "${VIRTUAL_ENV:-}" ]; then
-        "$py" -m pip install --upgrade --force-reinstall --no-deps "$target"
+        "$py" -m pip install --upgrade --force-reinstall --no-deps $force "$target"
     else
-        "$py" -m pip install --user --upgrade --force-reinstall --no-deps "$target"
+        "$py" -m pip install --user --upgrade --force-reinstall --no-deps $force "$target"
     fi
 fi
 
-say ""
-say "装好了。跑 credcheck --help 看看；第一次查某个平台会问你凭据。"
+# 4. 装完直接跑一次
+if [ -n "${CREDCHECK_UPDATE:-}" ]; then
+    say ""
+    say "更新完成。"
+elif command -v credcheck >/dev/null 2>&1; then
+    say ""
+    say "装好了，直接启动 credcheck。"
+    exec credcheck
+else
+    say ""
+    say "装好了，但当前 shell 的 PATH 里还没有 credcheck；新开一个终端再跑 credcheck。"
+fi

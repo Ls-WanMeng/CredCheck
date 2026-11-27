@@ -246,8 +246,8 @@ minimax:
 openrouter:
   title: OpenRouter
   help: |
-    要 Management API Key（不是普通的 sk-or-... 调用 Key）
-    申请地址：https://openrouter.ai/settings/keys
+    要 	 API Key（不是普通的 sk-or-... 调用 Key）
+    申请地址：https://openrouter.ai/settings/management-keys
     余额 = total_credits - total_usage，美元计价
   summary: 余额 {balance}（已购 {credits} / 已用 {usage}）
   field:

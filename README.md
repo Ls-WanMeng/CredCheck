@@ -33,7 +33,7 @@
 
 ## 安装
 
-要求：Python ≥ 3.13，外加 curl；别的都交给脚本。
+要求：Python ≥ 3.12（推荐 3.13 及以上），外加 curl；别的都交给脚本。低于 3.13 时装的时候会问一句版本不匹配要不要继续。
 
 Linux / macOS / Termux，以及 Windows 的 Git Bash，一条命令：
 

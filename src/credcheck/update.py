@@ -135,7 +135,9 @@ def install_with_script(target):
         with tmp:
             tmp.write(text)
         print(t("update.script", target=target))
-        return subprocess.run([sh, tmp.name, target], check=False).returncode
+        # 告诉脚本这是更新流程：别问版本、别装完再弹一次界面
+        env = dict(os.environ, CREDCHECK_UPDATE="1")
+        return subprocess.run([sh, tmp.name, target], check=False, env=env).returncode
     finally:
         try:
             os.unlink(tmp.name)
