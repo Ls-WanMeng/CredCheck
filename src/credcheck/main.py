@@ -110,7 +110,7 @@ def get_json(url, api_key, params=None, timeout=20):
 def providers():
     """延迟导入：平台模块反过来 from .main import，这时本模块已经装配好了。"""
     from . import (deepseek, kimi, minimax, novita, openrouter, qwen,
-                   siliconflow, stepfun)
+                   siliconflow, stepfun, teleai)
     return {
         "qwen": qwen,
         "deepseek": deepseek,
@@ -120,6 +120,7 @@ def providers():
         "minimax": minimax,
         "openrouter": openrouter,
         "novita": novita,
+        "teleai": teleai,
     }
 
 

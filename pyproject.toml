@@ -1,7 +1,7 @@
 [project]
 name = "credcheck"
-version = "0.1.0"
-description = "终端查看各平台 AI 账号余额"
+version = "0.2.0"
+description = "终端查看各平�?AI 账号余额"
 readme = "README.md"
 authors = [
     { name = "LsWanMeng", email = "lswanmeng@gmail.com" }
@@ -20,7 +20,7 @@ build-backend = "hatchling.build"
 packages = ["src/credcheck"]
 
 # 打包时一律不带本地配置：凭据、文案、上次查询记录都是运行时生成的，
-# 装到别的机器上首次运行会自己重建。见 yamlconf.write 里的 makedirs。
+# 装到别的机器上首次运行会自己重建。见 yamlconf.write 里的 makedirs�?
 [tool.hatch.build]
 exclude = [
     "src/credcheck/CredCheck-config",

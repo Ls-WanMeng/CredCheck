@@ -282,3 +282,27 @@ novita:
     status: 状态
     usable: 有额度，能调用
     not_usable: 额度为 0，调用会被拒
+teleai:
+  title: 中国电信 · 天翼AI开放平台
+  help: |
+    这里要的是浏览器登录后的整条 cookie，不是 API Key
+    怎么拿：浏览器打开 https://console.teleai.com.cn 登录，F12 → Application → Cookies，把 cookie 整条复制过来（形如 token=...; 名字=值）
+    查现金余额与各模型免费额度（isFree 的 balanceList）
+  summary_free: {count} 个模型有免费额度
+  summary_none: 没有查到免费额度
+  field:
+    cookie: 控制台整条 cookie（输入时不显示）
+  hints:
+    BadCookie: cookie 要整条粘贴（形如 token=...; 名字=值），不能只有值。
+    4001: cookie 失效或没登录：重新登录 console.teleai.com.cn，把新的整条 cookie 粘过来。
+    401: cookie 失效或没登录：重新登录 console.teleai.com.cn，把新的整条 cookie 粘过来。
+    HTTP401: cookie 失效或没登录：重新登录 console.teleai.com.cn，把新的整条 cookie 粘过来。
+    NetworkError: 连不上电信的服务器，检查网络（该域名需国内网络可达）。
+  label:
+    cash: 现金余额
+    free: （免费额度）
+    pack: （资源包）
+    no_quota: 接口没返回额度数据
+    status: 状态
+    usable: 有免费额度，可发起任务
+    not_usable: 没有免费额度，调用会被拒

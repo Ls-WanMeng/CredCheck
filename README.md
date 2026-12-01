@@ -23,6 +23,7 @@
 | MiniMax | `minimax` | 按量 Admin Key、订阅 Key（都可不填，填了哪个就查哪个） | https://platform.minimaxi.com/user-center/basic-information |
 | OpenRouter | `openrouter` | Management API Key | https://openrouter.ai/settings/keys |
 | Novita AI | `novita` | API Key | https://novita.ai/settings/key-management |
+| 中国电信 · 天翼AI开放平台 | `teleai` | 控制台登录后的整条 cookie（浏览器 F12 复制） | https://console.teleai.com.cn |
 
 几个容易踩的坑：
 
